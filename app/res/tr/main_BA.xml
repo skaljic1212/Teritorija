@@ -1,0 +1,142 @@
+<?xml version='1.0'?>
+<DevRes>
+	<Translations>
+		<Res id="appTitle" tr="Teritorija"/>
+		<Res id="subtitle" tr="Strateška igra osvajanja Bosne protiv 20 AI nacija i 40 plemena"/>
+		<Res id="mGame" tr="Igra"/>
+		<Res id="mView" tr="Prikaz"/>
+		<Res id="mHelp" tr="Pomoć"/>
+		<Res id="mBoard" tr="Rang lista"/>
+		<Res id="newGame" tr="Nova igra"/>
+		<Res id="newGameSeed" tr="Nova igra sa sjemenom…"/>
+		<Res id="pause" tr="Pauza"/>
+		<Res id="pauseTT" tr="Pauza / nastavak (Esc)"/>
+		<Res id="paused" tr="PAUZA"/>
+		<Res id="restart" tr="Ponovo"/>
+		<Res id="restartTT" tr="Nova igra s novim sjemenom (R)"/>
+		<Res id="cancelAttacks" tr="Otkaži napade (C)"/>
+		<Res id="backToMenu" tr="Glavni meni"/>
+		<Res id="Quit" tr="Izlaz"/>
+		<Res id="exit" tr="Izlaz"/>
+		<Res id="aiDebug" tr="AI debug (F1)"/>
+		<Res id="regionGrid" tr="Mreža regija i cijene (F2)"/>
+		<Res id="debug" tr="Debug"/>
+		<Res id="debugTT" tr="Prikaži AI debug sloj (F1)"/>
+		<Res id="zoomIn" tr="Uvećaj"/>
+		<Res id="zoomOut" tr="Umanji"/>
+		<Res id="controls" tr="Kontrole"/>
+		<Res id="showBoard" tr="Rang lista"/>
+		<Res id="attackShare" tr="Napad %"/>
+		<Res id="attackShareTT" tr="Udio vojske po napadu (10–100%)"/>
+		<Res id="you" tr="Ti"/>
+		<Res id="player" tr="Igrač"/>
+		<Res id="city" tr="Grad"/>
+		<Res id="factory" tr="Fabrika"/>
+		<Res id="seed" tr="Sjeme"/>
+		<Res id="youWon" tr="POBJEDA!"/>
+		<Res id="youLost" tr="PORAZ"/>
+		<Res id="gameTime" tr="Vrijeme igre"/>
+		<Res id="tilesOwned" tr="Tvoja polja"/>
+		<Res id="winner" tr="Pobjednik"/>
+		<Res id="enterName" tr="Ime za rang listu:"/>
+		<Res id="hudFmt" tr="Vojska %.0f / %.0f (u napadu %.0f) | Zlato %d | Zemlja %.1f%% | Napad %d%% | Sjeme %u | %ld:%02ld | x%d"/>
+		<Res id="hudPeace" tr=" | Mir još %ld s"/>
+		<Res id="evRevolt" tr="Pobuna: %s gubi regiju R%d (%d polja)"/>
+		<Res id="evPlague" tr="Kuga: %s gubi %d vojnika"/>
+		<Res id="evHarvest" tr="Žetva: %s dobija %d zlata"/>
+		<Res id="msgCancelled" tr="Napadi otkazani, vojska se vraća"/>
+		<Res id="msgBuildOwn" tr="Gradi se samo na svojoj zemlji"/>
+		<Res id="msgBuildOccupied" tr="Na tom polju već postoji građevina"/>
+		<Res id="msgBuildBorder" tr="Ne može se graditi na granici"/>
+		<Res id="msgBuildWhere" tr="Desni klik na unutrašnje polje svoje zemlje za gradnju"/>
+		<Res id="msgNoGold" tr="Nemaš dovoljno zlata"/>
+		<Res id="msgNotAdjacent" tr="Ne graničiš s tom zemljom"/>
+		<Res id="msgNoTroops" tr="Nemaš dovoljno vojske"/>
+		<Res id="msgPeace" tr="Period mira: napadaj samo neutralnu zemlju"/>
+		<Res id="msgBadSeed" tr="Sjeme mora biti broj"/>
+		<Res id="msgSaved" tr="Rezultat spremljen u rang listu"/>
+		<Res id="boardInfo" tr="Pobjede prve, najbrža pobjeda na vrhu"/>
+		<Res id="boardError" tr="Baza rang liste nije dostupna"/>
+		<Res id="colName" tr="Ime"/>
+		<Res id="colWon" tr="Pobjeda"/>
+		<Res id="colSeconds" tr="Sekundi"/>
+		<Res id="colLand" tr="Zemlja %"/>
+		<Res id="colSeed" tr="Sjeme"/>
+		<Res id="colPlayed" tr="Igrano"/>
+		<Res id="dbgTitle" tr="AI debug (F1) – F2 regije, F3 sljedeći bot"/>
+		<Res id="dbgFrame" tr="Crtanje %.2f ms | tick %.2f ms | redova obnovljeno %d"/>
+		<Res id="dbgCostsOf" tr="Cijene regija (F2) za: %s"/>
+		<Res id="dbgGoal" tr="Cilj: %s  (tick %ld, odluka %.2f ms)"/>
+		<Res id="dbgEU" tr="P(uspjeh)=%.2f  EU=%.1f  udio %.0f%%  kandidata %d"/>
+		<Res id="dbgSearch" tr="A*: %d čvorova / %ld µs   vs   BFS: %d čvorova / %ld µs"/>
+		<Res id="dbgCost" tr="cijena rute A* %.1f (%d reg.) vs BFS %.1f (%d reg.)"/>
+		<Res id="dbgMC" tr="Monte Carlo: %d simulacija, %ld koraka | ugroženo %d polja"/>
+		<Res id="controlsText1" tr="Lijevi klik na neutralnu ili neprijateljsku zemlju s kojom graničiš: napad duž cijele granice (udio = dugmad 10/25/50/75% dolje ili klizač). Što više vojske prema braniocu, to brže osvajaš (punom brzinom s 2x više vojske)|Na početku klikni gdje želiš početi.|Gradnja: kartica Grad / Fabrika / Štit u donjoj traci (ili tipke 1 / 2 / 3); Štit smije uz granicu i u krugu od 8 polja upola usporava osvajanje, pa klik na svoje unutrašnje polje; desni klik / Esc odustaje"/>
+		<Res id="controlsText2" tr="Kotačić miša: zum oko kursora   + / -: zum   C: otkaži napade   Esc: pauza|R: nova igra   Shift+R: isto sjeme   S: brzina x1 / x2 / x4|F1: AI debug   F2: mreža regija i cijene   F3: sljedeći bot"/>
+		<Res id="controlsText3" tr="Siva plemena ne napadaju; ko uništi naciju ili pleme uzima svo njeno zlato; osvajanje plemena daje zlato i smije se i za vrijeme mira (prvih 60 s).|Pobjeda: 80% kopna."/>
+		<Res id="dbgOff" tr="F1: uključi AI debug (rute, ciljevi, A* vs BFS)"/>
+		<Res id="bbTroops" tr="Vojska"/>
+		<Res id="bbTroopsSub" tr="+%.0f/s  ·  u napadu %.0f"/>
+		<Res id="bbGold" tr="Zlato"/>
+		<Res id="bbIncome" tr="+%.0f zlata/s"/>
+		<Res id="cityDesc" tr="+vojska, +odbrana"/>
+		<Res id="factoryDesc" tr="+%d zlata/s"/>
+		<Res id="placeHint" tr="Klikni na svoje polje (ne uz granicu) da izgradiš.  Desni klik / Esc: odustani"/>
+		<Res id="shopHint" tr="Kupovina: klikni karticu (ili tipke 1 / 2 / 3), pa polje na mapi. Cijena raste sa svakom zgradom. Siva plemena daju zlato kad ih osvojiš."/>
+		<Res id="dbgTribes" tr="Plemena: %d / %d živih, %.1f%% kopna"/>
+		<Res id="feedTitle" tr="Događaji"/>
+		<Res id="feedAttacked" tr="%s te napada!"/>
+		<Res id="feedTribeMine" tr="Osvojio si pleme %s!  +%d zlata"/>
+		<Res id="feedTribeOther" tr="%s je osvojio pleme %s"/>
+		<Res id="feedCapitalMine" tr="Zauzeo si glavni grad: %s!  +%d zlata"/>
+		<Res id="feedCapitalLost" tr="%s je zauzeo tvoj glavni grad!"/>
+		<Res id="feedCapitalOther" tr="%s je zauzeo glavni grad: %s"/>
+		<Res id="feedElimMine" tr="Uništio si naciju %s!  +%d zlata"/>
+		<Res id="feedElimOther" tr="%s je uništio naciju %s"/>
+		<Res id="shield" tr="Štit"/>
+		<Res id="shieldDesc" tr="2x sporije osvajanje"/>
+		<Res id="bbAttack" tr="Napad"/>
+		<Res id="pickSpawn" tr="Izaberi početnu poziciju: klikni na slobodno kopno"/>
+		<Res id="msgBadSpawn" tr="Tu ne može: izaberi slobodno kopno dalje od drugih"/>
+		<Res id="feedStart" tr="Igra počinje! Prvih 60 s je mir."/>
+		<Res id="myAttacks" tr="Tvoji napadi"/>
+		<Res id="expansion" tr="Širenje (neutralno)"/>
+		<Res id="attackRow" tr="%s   %.0f vojske   +%d polja"/>
+		<Res id="attackRowMarch" tr="%s   %.0f vojske   (u pokretu, +%d)"/>
+		<Res id="noAttacks" tr="Nema aktivnih napada. Klikni na granicu."/>
+		<Res id="incomingAttacks" tr="Napadaju te"/>
+		<Res id="incomingRow" tr="%s   %.0f vojske   -%d polja"/>
+		<Res id="feedRepelled" tr="Odbio si napad: %s izgubio %d vojske"/>
+		<Res id="nationsAlive" tr="Nacije: %d / %d živih (top 8)"/>
+		<Res id="appTitleBig" tr="TERITORIJA"/>
+		<Res id="menuStats" tr="Mapa Bosne  ·  20 AI nacija  ·  40 plemena  ·  biraš gdje počinješ"/>
+		<Res id="menuFooter" tr="ETF Sarajevo  ·  Vještačka inteligencija  ·  N = nova igra"/>
+		<Res id="yourName" tr="TVOJE IME"/>
+		<Res id="namePlaceholder" tr="Kucaj svoje ime..."/>
+		<Res id="howToPlay" tr="Kako igrati"/>
+		<Res id="close" tr="Zatvori"/>
+		<Res id="leaderTitle" tr="NACIJE  %d / %d   ·   plemena %d"/>
+		<Res id="man1T" tr="1. Cilj igre"/>
+		<Res id="man1B" tr="Osvoji 60% kopna Bosne ili ostani posljednja nacija.|Protiv tebe igra 20 AI nacija (gradovi)|i 40 plemena (općine, sivo)."/>
+		<Res id="man2T" tr="2. Početak"/>
+		<Res id="man2B" tr="Klikni na mapu da izabereš gdje počinješ.|Prvih 60 s je mir: nacije se ne napadaju,|ali plemena i neutralnu zemlju možeš osvajati."/>
+		<Res id="man3T" tr="3. Napad i širenje"/>
+		<Res id="man3B" tr="Klikni na tuđu ili neutralnu zemlju pored svoje.|Šalješ dio vojske: 10/25/50/75% (dolje lijevo).|Vojska napada gubi vojnike dok se bori."/>
+		<Res id="man4T" tr="4. Brzina osvajanja"/>
+		<Res id="man4B" tr="Što više vojske imaš u odnosu na branioca,|to brže osvajaš: duplo više vojske = duplo brže.|Neutralna zemlja se uvijek osvaja polako."/>
+		<Res id="man5T" tr="5. Vojska i zlato"/>
+		<Res id="man5B" tr="Vojska raste sama, brže s više zemlje i gradova.|Zlato dolazi od zemlje i fabrika.|Kad uništiš naciju, uzimaš svo njeno zlato."/>
+		<Res id="man6T" tr="6. Zgrade"/>
+		<Res id="man6B" tr="1 Grad: više vojske i veći limit.  2 Fabrika: zlato.|3 Štit: neprijatelj treba duplo više vojske.|Svaka sljedeća zgrada je skuplja."/>
+		<Res id="man7T" tr="7. Odbrana"/>
+		<Res id="man7B" tr="Napadi na tebe su crveni na mapi i dolje lijevo.|Kontranapad prvo poništi njihovu vojsku 1:1.|X u listi napada otkazuje napad (vojska se vraća)."/>
+		<Res id="man8T" tr="8. Kontrole"/>
+		<Res id="man8B" tr="Točkić/pinch: zum · drži lijevi klik: pomjeranje|Esc pauza · S brzina · C otkaži sve · R nova igra|F1 AI debug · F2 regije · F3 sljedeći bot"/>
+		<Res id="nameClick" tr="Klikni ovdje da upišeš ime"/>
+		<Res id="difficulty" tr="TEŽINA"/>
+		<Res id="diffEasy" tr="Lako"/>
+		<Res id="diffNormal" tr="Normalno"/>
+		<Res id="diffHard" tr="Teško"/>
+		<Res id="colDifficulty" tr="Težina"/>
+	</Translations>
+</DevRes>

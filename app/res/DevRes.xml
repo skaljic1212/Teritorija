@@ -1,0 +1,19 @@
+<?xml version='1.0'?>
+<DevRes regionals="Common/Regionals"
+		displayName="Teritorija"
+		majorVersion="0"
+		minorVersion="1"
+		comment="Territory-control strategy game with AI bots (ETF Sarajevo, AI course)">
+	<Langs>
+		<Lang id="BA" name="Bosanski"/>
+		<Lang id="EN" name="English"/>
+	</Langs>
+	<ArtWork>
+		<Config path="Common/ResConfigs/natGUI.xml"/>
+		<Config path=":main.xml"/>
+	</ArtWork>
+	<Translation>
+		<Config path="Common/ResConfigs/tr/%s/natGUI.xml"/>
+		<Config path=":tr/main_%s.xml"/>
+	</Translation>
+</DevRes>

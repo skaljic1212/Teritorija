@@ -1,0 +1,8 @@
+# build output (CMake builds go to ~/natID.RAMDisk/Out, but keep local builds out too)
+build/
+out/
+*.xcodeproj/
+CMakeCache.txt
+CMakeFiles/
+.DS_Store
+*.db

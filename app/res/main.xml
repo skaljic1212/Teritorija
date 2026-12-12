@@ -1,0 +1,8 @@
+<?xml version='1.0'?>
+<DevRes>
+	<Images>
+		<Res id="imgPause" path="Common/Icons/time.png"/>
+		<Res id="imgRestart" path="Common/Icons/arrow_cycle.png"/>
+		<Res id="imgDebug" path="Common/Icons/eyeBlue32.png"/>
+	</Images>
+</DevRes>
