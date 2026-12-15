@@ -48,6 +48,7 @@ void Game::reset(std::uint32_t seed)
     _lastEvent = GameEvent();
     _notices.clear();
     _shieldTiles.clear();
+    _pending.clear();
     _tick = 0;
     _nextAttackId = 1;
     _state = State::Running;
@@ -149,6 +150,7 @@ void Game::placeNations()
         growBlob(n.id, spawn, n.isTribe ? cfg::TRIBE_START_TILES : cfg::START_TILES);
         if (n.isTribe) continue;                       // tribes have no capital
         _map.tile(spawn).building = Building::City;   // the capital
+        _map.tile(spawn).level = 1;
         n.cities++;
         n.capitalTile = spawn;
     }
@@ -188,8 +190,8 @@ void Game::setOwner(int tile, int newOwner)
     {
         Nation& o = _nations[old];
         o.tiles--;
-        if (t.building == Building::City) o.cities--;
-        if (t.building == Building::Factory) o.factories--;
+        if (t.building == Building::City) o.cities -= t.level;          // a stack counts as t.level buildings
+        if (t.building == Building::Factory) o.factories -= t.level;
         if (t.building == Building::Shield) o.shields--;
         if (o.capitalTile == tile) o.capitalTile = -1;   // capital lost (the city itself stays)
     }
@@ -198,8 +200,8 @@ void Game::setOwner(int tile, int newOwner)
     {
         Nation& n = _nations[newOwner];
         n.tiles++;
-        if (t.building == Building::City) n.cities++;
-        if (t.building == Building::Factory) n.factories++;
+        if (t.building == Building::City) n.cities += t.level;
+        if (t.building == Building::Factory) n.factories += t.level;
         if (t.building == Building::Shield) n.shields++;
     }
 }
@@ -212,6 +214,7 @@ void Game::tick()
     auto t0 = std::chrono::steady_clock::now();
     ++_tick;
     stepEconomy();
+    stepBuilds();
     if (_botsEnabled)   // staggered: at most one bot (per 5 nations) thinks in a tick
         for (auto& b : _bots)
         {
@@ -334,7 +337,7 @@ void Game::advanceAttack(Attack& a)
     // This tick k tiles of the border are fought over. Tiles with more attacker neighbours go first
     // (random tie-break from the game's Rng), so dents fill in and the whole surface grows as a
     // smooth blob instead of ragged spikes.
-    int k = battle::tilesPerTick((int)_frontScratch.size());
+    int k = battle::tilesPerTick((int)_frontScratch.size(), a.target >= 0 ? cfg::ENEMY_ADVANCE_MUL : 1.0);
     _frontScored.clear();
     for (int tile : _frontScratch)
     {
@@ -375,6 +378,7 @@ void Game::advanceAttack(Attack& a)
                 _nations[a.attacker].gold += loot;
                 _notices.push_back({Notice::Type::CapitalCaptured, a.attacker, a.target, loot, tile, _tick});
             }
+            if (_map.tile(tile).building == Building::Shield) destroyShield(tile);   // shields do not change owner
             setOwner(tile, a.attacker);
             a.tilesTaken++;
             a.lastTile = tile;
@@ -545,8 +549,8 @@ void Game::deferHumanSpawn()
     for (int i = 0; i < _map.size(); ++i)
         if (_map.owner(i) == _humanId)
         {
-            if (_map.tile(i).building == Building::City) _map.tile(i).building = Building::None;
             setOwner(i, -1);
+            if (_map.tile(i).building == Building::City) { _map.tile(i).building = Building::None; _map.tile(i).level = 0; }
         }
     n.capitalTile = n.spawnTile = -1;
     n.cities = 0;
@@ -570,6 +574,7 @@ bool Game::placeHuman(int tile)
     n.spawnTile = tile;
     growBlob(_humanId, tile, cfg::START_TILES);
     _map.tile(tile).building = Building::City;
+    _map.tile(tile).level = 1;
     n.cities++;
     n.capitalTile = tile;
     _awaitingSpawn = false;
@@ -601,25 +606,74 @@ bool Game::canBuild(int nation, int tile, Building b) const
     if (_state != State::Running || b == Building::None) return false;
     if (nation < 0 || nation >= (int)_nations.size() || !_nations[nation].alive) return false;
     if (tile < 0 || tile >= _map.size() || !_map.isLand(tile)) return false;
-    if (_map.owner(tile) != nation || _map.tile(tile).building != Building::None) return false;
+    if (_map.owner(tile) != nation || underConstruction(tile)) return false;
+    // empty tile, or another city on a city / factory on a factory (stacking; shields do not stack)
+    const Tile& t = _map.tile(tile);
+    if (t.building != Building::None && !(t.building == b && b != Building::Shield && t.level < cfg::MAX_STACK)) return false;
     if (b != Building::Shield && _map.isBorder(tile)) return false;   // shields may stand on the border
     return _nations[nation].gold >= buildCost(nation, b);
 }
 
+// Paid at once; the building appears BUILD_DELAY_TICKS later (if the tile is still ours).
 bool Game::build(int nation, int tile, Building b)
 {
     if (!canBuild(nation, tile, b)) return false;
-    Nation& n = _nations[nation];
-    n.gold -= buildCost(nation, b);
-    _map.tile(tile).building = b;
-    if (b == Building::City) n.cities++;
-    else if (b == Building::Factory) n.factories++;
-    else
-    {
-        n.shields++;
-        _shieldTiles.push_back(tile);
-    }
+    _nations[nation].gold -= buildCost(nation, b);
+    _pending.push_back({tile, nation, b, _tick + cfg::BUILD_DELAY_TICKS});
     return true;
+}
+
+void Game::stepBuilds()
+{
+    for (size_t i = 0; i < _pending.size();)
+    {
+        PendingBuild& p = _pending[i];
+        if (_tick < p.readyTick) { ++i; continue; }
+        Tile& t = _map.tile(p.tile);
+        bool stack = t.building == p.b && p.b != Building::Shield && t.level < cfg::MAX_STACK;
+        if (t.owner == p.nation && (t.building == Building::None || stack) && _nations[p.nation].alive)   // lost tile: lost building
+        {
+            Nation& n = _nations[p.nation];
+            t.building = p.b;
+            t.level = stack ? t.level + 1 : 1;
+            if (p.b == Building::City) n.cities++;
+            else if (p.b == Building::Factory) n.factories++;
+            else
+            {
+                n.shields++;
+                _shieldTiles.push_back(p.tile);
+            }
+        }
+        _pending[i] = _pending.back();
+        _pending.pop_back();
+    }
+}
+
+// a captured shield is destroyed: the attacker cannot keep it
+void Game::destroyShield(int tile)
+{
+    Tile& t = _map.tile(tile);
+    if (t.building != Building::Shield) return;
+    if (t.owner >= 0) _nations[t.owner].shields--;
+    t.building = Building::None;
+    t.level = 0;
+    _shieldTiles.erase(std::remove(_shieldTiles.begin(), _shieldTiles.end(), tile), _shieldTiles.end());
+}
+
+bool Game::underConstruction(int tile) const
+{
+    for (const PendingBuild& p : _pending)
+        if (p.tile == tile) return true;
+    return false;
+}
+
+std::vector<Game::PendingView> Game::pendingBuilds() const
+{
+    std::vector<PendingView> v;
+    for (const PendingBuild& p : _pending)
+        v.push_back({p.tile, p.nation, p.b,
+                     1.0 - double(p.readyTick - _tick) / cfg::BUILD_DELAY_TICKS});
+    return v;
 }
 
 // ------------------------------------------------------------------ queries
@@ -627,9 +681,13 @@ bool Game::build(int nation, int tile, Building b)
 int Game::buildCost(int nation, Building b) const
 {
     const Nation& n = _nations[nation];
-    int base = b == Building::City ? cfg::CITY_COST : b == Building::Factory ? cfg::FACTORY_COST : cfg::SHIELD_COST;
     int owned = b == Building::City ? n.cities : b == Building::Factory ? n.factories : n.shields;
-    return (int)(base * (1.0 + cfg::BUILD_COST_GROWTH * owned));
+    for (const PendingBuild& p : _pending)      // buildings under construction count too
+        owned += p.nation == nation && p.b == b;
+    if (b == Building::Shield)                  // own ladder: 400, 600, 800, 1000 (max)
+        return std::min(cfg::SHIELD_COST_MAX, cfg::SHIELD_COST + cfg::SHIELD_COST_STEP * owned);
+    int base = b == Building::City ? cfg::CITY_COST : cfg::FACTORY_COST;
+    return std::min(cfg::BUILD_COST_MAX, (int)(base * (1.0 + cfg::BUILD_COST_GROWTH * owned)));
 }
 
 double Game::landShare(int nation) const

@@ -26,14 +26,14 @@ bool Leaderboard::open()
         std::ofstream(file.string()).close();
     if (!_db.getPtr() || !_db->connect(_path))
         return false;
-    dp::IStatementPtr pStat(_db->createStatement(
+    // CREATE / ALTER go through execDirectly: createStatement returns nullptr for ALTER
+    _ok = _db->execDirectly(
         "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, name TEXT, won INTEGER, "
-        "seconds INTEGER, seed INTEGER, land_pct REAL, played_at TEXT)"));
-    _ok = pStat->execute();
+        "seconds INTEGER, seed INTEGER, land_pct REAL, played_at TEXT)");
     if (_ok)    // older files have no difficulty column: add it (fails harmlessly when it exists)
     {
-        dp::IStatementPtr pAlter(_db->createStatement("ALTER TABLE results ADD COLUMN difficulty TEXT DEFAULT ''"));
-        pAlter->execute();
+        if (!_db->execDirectly("ALTER TABLE results ADD COLUMN difficulty TEXT DEFAULT ''"))
+            _db->cleanError();
     }
     return _ok;
 }
@@ -43,6 +43,7 @@ bool Leaderboard::insert(const td::String& name, bool won, int seconds, unsigned
     if (!open()) return false;
     dp::IStatementPtr pStat(_db->createStatement(
         "INSERT INTO results (name, won, seconds, seed, land_pct, played_at, difficulty) VALUES (?,?,?,?,?,?,?)"));
+    if (!pStat.getPtr()) return false;
     // local variables bound as parameters
     td::Variant vName(td::string8, td::nch, 64);
     td::INT4 vWon = won ? 1 : 0;
@@ -77,6 +78,7 @@ dp::IDataSet* Leaderboard::createSortedDataSet()
         "SELECT name, difficulty, won, seconds, land_pct, CAST(seed AS TEXT) AS seed, played_at FROM results "
         "ORDER BY won DESC, CASE WHEN won = 1 THEN seconds ELSE -land_pct END ASC",
         dp::IDataSet::Execution::EX_SINGLE);
+    if (!pDS) return nullptr;
     // natID TableEdit formats integer cells as int4 only: the 64-bit seed is passed as text
     dp::DSColumns cols(pDS->allocBindColumns(7));
     cols << "name" << td::string8 << "difficulty" << td::string8 << "won" << td::int4 << "seconds" << td::int4 << "land_pct" << td::real8

@@ -212,6 +212,25 @@ bool BotAgent::decideDefend(Game& g, const BotView& v)
 
 // ======================================================================== DECIDE: 2. Attack / Expand
 // Which nation's land is the first leg toward focusTile? The owner of my closest frontier tile.
+// How attractive a nation is as a target compared to others:
+//  - on Easy the player's land is worth less (bots mostly fight each other),
+//  - a nation already attacked by k other nations counts 1 / (1 + DOGPILE_K * k),
+//    so the neighbours do not all jump on the same (weakest) nation at once.
+double BotAgent::targetMul(const Game& g, int owner) const
+{
+    if (owner < 0) return 1.0;
+    double mul = owner == g.humanId() ? cfg::DIFFICULTY[(int)g.difficulty()].playerTargetMul : 1.0;
+    int others = 0;
+    std::vector<bool> seen(g.nations().size(), false);
+    for (const Attack& a : g.attacks())
+        if (a.active && a.target == owner && a.attacker != _id && !seen[a.attacker] && !g.nation(a.attacker).isTribe)
+        {
+            seen[a.attacker] = true;
+            ++others;
+        }
+    return mul / (1.0 + cfg::DOGPILE_K * others);
+}
+
 int BotAgent::legTargetOwner(const Game& g, int focusTile) const
 {
     const Map& map = g.map();
@@ -308,7 +327,8 @@ void BotAgent::collectCandidates(const Game& g, const BotView& v, std::vector<Ca
         {
             if (n == _id || ri.enemy[n] < 3) continue;
             if (peace && !g.nation(n).isTribe) continue;     // in peace only tribes may be attacked
-            if (weakest < 0 || v.nationD[n] < v.nationD[weakest]) weakest = n;
+            // effective strength: weak AND not already fought by others / not discounted by difficulty
+            if (weakest < 0 || v.nationD[n] / targetMul(g, n) < v.nationD[weakest] / targetMul(g, weakest)) weakest = n;
         }
         if (weakest >= 0)
         {
@@ -410,6 +430,13 @@ void BotAgent::evaluate(const Game& g, const BotView& v, Candidate& c, Rng& mcRn
     // so the troops are spread over that many tiles (A = troops / front length).
     int leg = legTargetOwner(g, c.tile);
     int frontWidth = (leg >= -1) ? std::max(1, v.frontWith[leg + 1]) : 1;
+
+    // difficulty / dogpiling: the reward from a nation's land and buildings is scaled
+    if (!c.expand)
+    {
+        int owner = leg >= 0 ? leg : to;
+        if (owner >= 0 && owner != _id) value *= targetMul(g, owner);
+    }
 
     bool careful = g.tickCount() < _defensiveUntil;
     for (double share : cfg::SHARES)

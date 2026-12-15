@@ -8,6 +8,7 @@
 #include <gui/Shape.h>
 #include "GameCanvas.h"
 #include "Palette.h"
+#include "Icons.h"
 
 class BuildBar : public gui::Canvas
 {
@@ -43,18 +44,27 @@ class BuildBar : public gui::Canvas
         td::ColorID fg = affordable ? td::ColorID::White : td::ColorID::Gray;
         gui::Point ic(r.left + 24, r.top + 26);
         if (b == Building::City)
-            _star.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::White : td::ColorID::Gray, td::ColorID::Black, ic, 14);
+        {
+            _star.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::White : td::ColorID::Gray, td::ColorID::Black, ic, 13);
+            icons::drawHouseWindows(ic, 13, td::ColorID::DimGray);
+        }
         else if (b == Building::Factory)
-            _factory.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::LightGray : td::ColorID::Gray, td::ColorID::Black, ic, 11);
+        {
+            _factory.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::LightGray : td::ColorID::Gray, td::ColorID::Black, ic, 13);
+            icons::drawFactoryWindows(ic, 13, td::ColorID::DimGray);
+        }
         else
-            _shield.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::LightSkyBlue : td::ColorID::Gray, td::ColorID::Navy, ic, 12);
+        {
+            _shield.drawFillAndWireAtPointWithScale(affordable ? td::ColorID::LightSkyBlue : td::ColorID::Gray, td::ColorID::Navy, ic, 13);
+            icons::drawShieldCross(ic, 13, td::ColorID::Navy, 2.0f);
+        }
         td::String title;
         int key = b == Building::City ? 1 : b == Building::Factory ? 2 : 3;
         title.format("%s  [%d]", (b == Building::City ? tr("city") : b == Building::Factory ? tr("factory") : tr("shield")).c_str(), key);
         text(title, r.left + 46, r.top + 6, r.right - 6, r.top + 26, gui::Font::ID::SystemBold, fg);
         td::String desc;
         if (b == Building::City) desc = tr("cityDesc");
-        else if (b == Building::Factory) desc.format(tr("factoryDesc").c_str(), cfg::FACTORY_GOLD * 1000 / cfg::TICK_MS);
+        else if (b == Building::Factory) desc.format(tr("factoryDesc").c_str(), (int)std::lround(cfg::FACTORY_GOLD * 1000 / cfg::TICK_MS));
         else desc = tr("shieldDesc");
         text(desc, r.left + 46, r.top + 26, r.right - 6, r.top + 44, gui::Font::ID::SystemSmaller, fg);
         td::String price;
@@ -69,18 +79,9 @@ public:
     , _canvas(canvas)
     {
         setFixedHeight(H);
-        gui::Point star[10];
-        for (int i = 0; i < 10; ++i)
-        {
-            double r = (i % 2 == 0) ? 1.0 : 0.45, a = -M_PI / 2 + i * M_PI / 5;
-            star[i] = gui::Point(r * std::cos(a), r * std::sin(a));
-        }
-        _star.createPolygon(star, 10, 0.08f);
-        gui::Point fac[] = {{-1, 1}, {-1, -0.2}, {-0.4, -0.6}, {-0.4, -0.2}, {0.2, -0.6}, {0.2, -1},
-                            {0.6, -1}, {0.6, -0.2}, {1, -0.2}, {1, 1}};
-        _factory.createPolygon(fac, 10, 0.08f);
-        gui::Point sh[] = {{-1, -1}, {1, -1}, {1, 0.1}, {0.6, 0.6}, {0, 1}, {-0.6, 0.6}, {-1, 0.1}};
-        _shield.createPolygon(sh, 7, 0.08f);
+        icons::createHouse(_star, 0.08f);
+        icons::createFactory(_factory, 0.08f);
+        icons::createShield(_shield, 0.08f);
     }
 
     // dark section box with a coloured top line

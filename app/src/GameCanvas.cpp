@@ -1,4 +1,5 @@
 #include "GameCanvas.h"
+#include "Icons.h"
 #include "AppArgs.h"
 #include "Palette.h"
 #include <gui/Transformation.h>
@@ -24,23 +25,12 @@ GameCanvas::GameCanvas()
 , _strTitle(tr("appTitle"))
 , _strPaused(tr("paused"))
 {
-    // City: 5-point star around (0,0), radius 1 (scaled when drawn)
-    gui::Point star[10];
-    for (int i = 0; i < 10; ++i)
-    {
-        double r = (i % 2 == 0) ? 1.0 : 0.45;
-        double a = -M_PI / 2 + i * M_PI / 5;
-        star[i] = gui::Point(r * std::cos(a), r * std::sin(a));
-    }
-    _star.createPolygon(star, 10, 0.15f);
-    // Factory: hall with a chimney
-    gui::Point fac[] = {{-1, 1}, {-1, -0.2}, {-0.4, -0.6}, {-0.4, -0.2}, {0.2, -0.6}, {0.2, -1},
-                        {0.6, -1}, {0.6, -0.2}, {1, -0.2}, {1, 1}};
-    _factory.createPolygon(fac, 10, 0.15f);
-    // Shield: classic heater shield
-    gui::Point sh[] = {{-1, -1}, {1, -1}, {1, 0.1}, {0.6, 0.6}, {0, 1}, {-0.6, 0.6}, {-1, 0.1}};
-    _shield.createPolygon(sh, 7, 0.15f);
+    // building icons (house / factory / shield), radius 1, scaled when drawn
+    icons::createHouse(_star, 0.12f);
+    icons::createFactory(_factory, 0.12f);
+    icons::createShield(_shield, 0.12f);
     _ring.createCircle(gui::Circle(gui::Point(0, 0), 1.0), 0.03f);
+    _badge.createCircle(gui::Circle(gui::Point(0, 0), 1.0), 0.12f);
     // label fonts (bold), sizes in model units: the label grows with the territory
     const float sizes[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49};
     _fontsOk = true;
@@ -538,6 +528,40 @@ void GameCanvas::drawMap(const gui::Rect& rect)
         }
 }
 
+void GameCanvas::drawBuildingBadge(const gui::Point& c, Building b, int owner, int level, bool capital, bool pending)
+{
+    const double R = iconR(0.85, capital ? 1.25 : 1.0);
+    const td::ColorID col = pending ? td::ColorID::Silver : owner >= 0 ? pal::fill(owner) : td::ColorID::White;
+    const td::ColorID ring = pending ? td::ColorID::Gray : capital ? td::ColorID::Gold : b == Building::Shield ? td::ColorID::DeepSkyBlue : td::ColorID::White;
+    // dark disc with a ring, the icon inside in the owner's colour
+    _badge.drawFillAndWireAtPointWithScale(td::ColorID::Black, ring, c, R);
+    const double r = R * 0.62;
+    if (b == Building::City)
+    {
+        _star.drawFillAndWireAtPointWithScale(col, td::ColorID::White, c, r);
+        icons::drawHouseWindows(c, r, td::ColorID::Black);
+    }
+    else if (b == Building::Factory)
+    {
+        _factory.drawFillAndWireAtPointWithScale(col, td::ColorID::White, c, r);
+        icons::drawFactoryWindows(c, r, td::ColorID::Black);
+    }
+    else
+    {
+        _shield.drawFillAndWireAtPointWithScale(col, td::ColorID::White, c, r);
+        icons::drawShieldCross(c, r, td::ColorID::White, (float)(r * 0.16));
+    }
+    if (level > 1)      // stack count: small pill above the badge
+    {
+        td::String n;
+        n.format("%d", level);
+        const double w = px(level >= 10 ? 17 : 12), h = px(11);
+        gui::Rect pill(c.x - w / 2, c.y - R - h * 0.8, c.x + w / 2, c.y - R + h * 0.2);
+        gui::Shape::drawRect(pill, td::ColorID::Black, ring, 1.0f);
+        textPx(n, pill, 9, true, td::ColorID::White, td::TextAlignment::Center);
+    }
+}
+
 void GameCanvas::drawBuildings(const gui::Rect& rect)
 {
     const Map& m = _game->map();
@@ -550,13 +574,21 @@ void GameCanvas::drawBuildings(const gui::Rect& rect)
         gui::Point c((tRect.left + tRect.right) / 2, (tRect.top + tRect.bottom) / 2);
         int o = m.owner(i);
         bool capital = o >= 0 && _game->nation(o).capitalTile == i;
-        if (b == Building::City)
-            _star.drawFillAndWireAtPointWithScale(capital ? td::ColorID::Gold : td::ColorID::White, td::ColorID::Black,
-                                                  c, capital ? TILE_PX * 0.95 : TILE_PX * 0.7);
-        else if (b == Building::Factory)
-            _factory.drawFillAndWireAtPointWithScale(td::ColorID::LightGray, td::ColorID::Black, c, TILE_PX * 0.45);
-        else
-            _shield.drawFillAndWireAtPointWithScale(td::ColorID::LightSkyBlue, td::ColorID::Navy, c, TILE_PX * 0.5);
+        drawBuildingBadge(c, b, o, m.tile(i).level, capital, false);
+    }
+    // under construction (0.5 s): gray badge and a progress bar under it
+    for (const Game::PendingView& p : _game->pendingBuilds())
+    {
+        gui::Rect tRect = tileRect(p.tile);
+        if (tRect.right < rect.left || tRect.left > rect.right || tRect.bottom < rect.top || tRect.top > rect.bottom) continue;
+        gui::Point c((tRect.left + tRect.right) / 2, (tRect.top + tRect.bottom) / 2);
+        const double r = iconR(0.85);
+        int lvl = m.tile(p.tile).building == p.b ? m.tile(p.tile).level + 1 : 1;     // stacking: the next number
+        drawBuildingBadge(c, p.b, p.nation, lvl, false, true);
+        double f = std::clamp(p.progress, 0.0, 1.0);
+        gui::Rect bar(c.x - r, c.y + r * 1.15, c.x + r, c.y + r * 1.45);
+        gui::Shape::drawRect(bar, td::ColorID::Black);
+        gui::Shape::drawRect(gui::Rect(bar.left, bar.top, bar.left + f * bar.width(), bar.bottom), td::ColorID::Gold);
     }
 }
 
@@ -666,8 +698,9 @@ void GameCanvas::drawPlacement()
     gui::Rect box(r.left - 3, r.top - 3, r.right + 3, r.bottom + 3);
     gui::Shape::drawRect(box, 0.35f, ok ? td::ColorID::LimeGreen : td::ColorID::Red);
     gui::Shape::drawRect(box, ok ? td::ColorID::LimeGreen : td::ColorID::Red, 1.5f);
-    if (_placing == Building::City) _star.drawFillAndWireAtPointWithScale(td::ColorID::White, td::ColorID::Black, c, TILE_PX * 0.7);
-    else if (_placing == Building::Factory) _factory.drawFillAndWireAtPointWithScale(td::ColorID::LightGray, td::ColorID::Black, c, TILE_PX * 0.45);
+    const Tile& ht = _game->map().tile(_hoverTile);
+    if (_placing != Building::Shield)       // preview badge (with the stack number it would get)
+        drawBuildingBadge(c, _placing, _game->humanId(), ht.building == _placing ? ht.level + 1 : 1, false, false);
     else
     {
         // shield: show the protected area of the new shield and of the ones already built
@@ -676,7 +709,7 @@ void GameCanvas::drawPlacement()
             if (m.owner(i) == _game->humanId() && m.tile(i).building == Building::Shield)
                 _ring.drawWireAtPointWithScale(td::ColorID::Navy, tileCenter(i), cfg::SHIELD_RADIUS * TILE_PX);
         _ring.drawWireAtPointWithScale(ok ? td::ColorID::LimeGreen : td::ColorID::Red, c, cfg::SHIELD_RADIUS * TILE_PX);
-        _shield.drawFillAndWireAtPointWithScale(td::ColorID::LightSkyBlue, td::ColorID::Navy, c, TILE_PX * 0.5);
+        drawBuildingBadge(c, Building::Shield, _game->humanId(), 1, false, false);
     }
 }
 
@@ -700,7 +733,7 @@ void GameCanvas::drawSpawnChoice()
     gui::Rect box(c.x - r, c.y - r, c.x + r, c.y + r);
     gui::Shape::drawRect(box, 0.35f, ok ? pal::fill(_game->humanId()) : td::ColorID::Red);
     gui::Shape::drawRect(box, ok ? pal::fill(_game->humanId()) : td::ColorID::Red, 2.0f);
-    if (ok) _star.drawFillAndWireAtPointWithScale(td::ColorID::Gold, td::ColorID::Black, c, TILE_PX * 0.95);
+    if (ok) drawBuildingBadge(c, Building::City, _game->humanId(), 1, true, false);
 }
 
 // ------------------------------------------------------------------ effects (GUI only)

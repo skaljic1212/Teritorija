@@ -47,5 +47,5 @@ BattleResult resolve(Rng& rng, double A, double D, double defMod = 1.0);
 void frontier(const Map& map, int attacker, int target, std::vector<int>& out);
 
 // Number of tiles fought over this tick for a frontier of n tiles.
-int tilesPerTick(int n);
+int tilesPerTick(int n, double mul = 1.0);   // mul: ENEMY_ADVANCE_MUL against an owner
 } // namespace battle

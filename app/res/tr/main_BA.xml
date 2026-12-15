@@ -2,7 +2,7 @@
 <DevRes>
 	<Translations>
 		<Res id="appTitle" tr="Teritorija"/>
-		<Res id="subtitle" tr="Strateška igra osvajanja Bosne protiv 20 AI nacija i 40 plemena"/>
+		<Res id="subtitle" tr="Strateška igra osvajanja Bosne protiv 20 AI nacija i 60 plemena"/>
 		<Res id="mGame" tr="Igra"/>
 		<Res id="mView" tr="Prikaz"/>
 		<Res id="mHelp" tr="Pomoć"/>
@@ -109,7 +109,7 @@
 		<Res id="feedRepelled" tr="Odbio si napad: %s izgubio %d vojske"/>
 		<Res id="nationsAlive" tr="Nacije: %d / %d živih (top 8)"/>
 		<Res id="appTitleBig" tr="TERITORIJA"/>
-		<Res id="menuStats" tr="Mapa Bosne  ·  20 AI nacija  ·  40 plemena  ·  biraš gdje počinješ"/>
+		<Res id="menuStats" tr="Mapa Bosne  ·  20 AI nacija  ·  60 plemena  ·  biraš gdje počinješ"/>
 		<Res id="menuFooter" tr="ETF Sarajevo  ·  Vještačka inteligencija  ·  N = nova igra"/>
 		<Res id="yourName" tr="TVOJE IME"/>
 		<Res id="namePlaceholder" tr="Kucaj svoje ime..."/>
@@ -117,9 +117,9 @@
 		<Res id="close" tr="Zatvori"/>
 		<Res id="leaderTitle" tr="NACIJE  %d / %d   ·   plemena %d"/>
 		<Res id="man1T" tr="1. Cilj igre"/>
-		<Res id="man1B" tr="Osvoji 60% kopna Bosne ili ostani posljednja nacija.|Protiv tebe igra 20 AI nacija (gradovi)|i 40 plemena (općine, sivo)."/>
+		<Res id="man1B" tr="Osvoji 80% kopna Bosne ili ostani posljednja nacija.|Protiv tebe igra 20 AI nacija (gradovi)|i 60 plemena (općine, sivo)."/>
 		<Res id="man2T" tr="2. Početak"/>
-		<Res id="man2B" tr="Klikni na mapu da izabereš gdje počinješ.|Prvih 60 s je mir: nacije se ne napadaju,|ali plemena i neutralnu zemlju možeš osvajati."/>
+		<Res id="man2B" tr="Klikni na mapu da izabereš gdje počinješ.|Nema perioda mira: svi mogu napasti odmah,|zato brzo zauzmi zemlju i plemena oko sebe."/>
 		<Res id="man3T" tr="3. Napad i širenje"/>
 		<Res id="man3B" tr="Klikni na tuđu ili neutralnu zemlju pored svoje.|Šalješ dio vojske: 10/25/50/75% (dolje lijevo).|Vojska napada gubi vojnike dok se bori."/>
 		<Res id="man4T" tr="4. Brzina osvajanja"/>
@@ -127,7 +127,7 @@
 		<Res id="man5T" tr="5. Vojska i zlato"/>
 		<Res id="man5B" tr="Vojska raste sama, brže s više zemlje i gradova.|Zlato dolazi od zemlje i fabrika.|Kad uništiš naciju, uzimaš svo njeno zlato."/>
 		<Res id="man6T" tr="6. Zgrade"/>
-		<Res id="man6B" tr="1 Grad: više vojske i veći limit.  2 Fabrika: zlato.|3 Štit: neprijatelj treba duplo više vojske.|Svaka sljedeća zgrada je skuplja."/>
+		<Res id="man6B" tr="1 Grad: više vojske i veći limit.  2 Fabrika: zlato.|3 Štit (400 → max 1000 zlata): duplo više vojske za napad.|Gradnja traje 0,5 s. Osvojeni štit se uništava."/>
 		<Res id="man7T" tr="7. Odbrana"/>
 		<Res id="man7B" tr="Napadi na tebe su crveni na mapi i dolje lijevo.|Kontranapad prvo poništi njihovu vojsku 1:1.|X u listi napada otkazuje napad (vojska se vraća)."/>
 		<Res id="man8T" tr="8. Kontrole"/>

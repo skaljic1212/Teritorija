@@ -96,10 +96,11 @@ private:
     int _rowsRebuilt = 0;           // rows rebuilt in the last refresh
 
     // shapes prepared once (natID rule: create outside onDraw)
-    gui::Shape _star;               // city
+    gui::Shape _star;               // city (house icon)
     gui::Shape _factory;
     gui::Shape _shield;
     gui::Shape _ring;               // unit circle: shield radius preview
+    gui::Shape _badge;              // unit circle: round badge behind building icons
     gui::DrawableString _strTitle;
     gui::DrawableString _strPaused;
 
@@ -131,6 +132,11 @@ private:
     void drawOverOverlay();
     void addButton(const gui::Rect& r, int id, const td::String& txt);
     const gui::Font* uiFont(double screenPx, bool bold) const;
+    // icon radius: grows with zoom like the map, but stays between 7 and 16 screen pixels
+    // (x mul for the capital) so buildings are visible when zoomed out and not huge when zoomed in
+    double iconR(double tileMul, double mul = 1.0) const { return std::clamp(TILE_PX * tileMul, px(5 * mul), px(11 * mul)); }
+    // round badge with a building icon in the owner's colour; level > 1 shows the stack count above it
+    void drawBuildingBadge(const gui::Point& c, Building b, int owner, int level, bool capital, bool pending);
     double px(double screenPx) const { return screenPx / (getScale() > 0 ? getScale() : 1.0); }   // screen px -> model
     void startDemo();               // bots play behind the start screen
     void textPx(const td::String& s, const gui::Rect& r, double size, bool bold, td::ColorID c,

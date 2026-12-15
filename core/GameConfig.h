@@ -22,7 +22,7 @@ constexpr int MAPGEN_MAX_TRIES = 100;   // regenerate if land is not connected
 // ---------------------------------------------------------------- Tribes (added on request, not in spec)
 // Gray "tribes": simple scripted nations without AI. They only expand into neutral land with a
 // fixed rule, never attack anyone and never build. They save their gold, so conquering them pays.
-constexpr int NUM_TRIBES = 40;
+constexpr int NUM_TRIBES = 60;          // gray tribes (40 -> 60 on request)
 constexpr int TRIBE_START_TILES = 30;
 constexpr double TRIBE_START_TROOPS = 60.0;
 constexpr int TRIBE_SPAWN_MIN_DIST = 20;    // to every other spawn (relaxed if the map is crowded)
@@ -30,7 +30,7 @@ constexpr int TRIBE_THINK_INTERVAL = 20;    // ticks between two expansion order
 constexpr double TRIBE_EXPAND_READY = 0.5;  // expand only with troops >= 50 % of the cap
 constexpr double TRIBE_EXPAND_SHARE = 0.3;  // ... sending 30 % of them
 constexpr int TRIBE_MAX_TILES = 250;        // tribes stop expanding at this size
-constexpr int TRIBE_TILE_GOLD = 10;         // gold for every tribe tile conquered
+constexpr int TRIBE_TILE_GOLD = 5;          // gold for every tribe tile conquered (halved with all income)
 
 // ---------------------------------------------------------------- Nations (3.2)
 constexpr int NUM_NATIONS = 21;         // player (id 0) + 20 AI bots (spec: 1 + 4; enlarged on request)
@@ -44,22 +44,29 @@ constexpr int START_GOLD = 0;           // gold at game start
 constexpr int TICK_MS = 100;            // one game tick = 100 ms of game time
 
 // ---------------------------------------------------------------- Economy (3.3), per tick
-constexpr double BASE_GROWTH = 0.5;     // troops per tick for every nation
-constexpr double TILE_GROWTH = 0.02;    // troops per tick per owned tile
-constexpr double CITY_GROWTH = 1.0;     // troops per tick per city (capital counts as a city)
+// troop recovery: 20 % slower than before (on request), the same for everyone
+constexpr double BASE_GROWTH = 0.4;     // troops per tick for every nation (was 0.5)
+constexpr double TILE_GROWTH = 0.016;   // troops per tick per owned tile (was 0.02)
+constexpr double CITY_GROWTH = 0.8;     // troops per tick per city (capital counts as a city) (was 1.0)
 constexpr double MAX_TROOPS_PER_TILE = 3.0; // troop cap = this * owned tiles
 constexpr int GOLD_PER_TILE = 1;        // gold per tick = GOLD_PER_TILE * tiles / GOLD_TILE_DIVISOR ...
-constexpr int GOLD_TILE_DIVISOR = 100;  // spec value 10; 100 on request (gold piled up on the big map)
-constexpr int FACTORY_GOLD = 3;         // ... + FACTORY_GOLD per factory
+constexpr int GOLD_TILE_DIVISOR = 200;  // spec value 10; 100, then 200 on request (income halved)
+constexpr double FACTORY_GOLD = 1.5;    // ... + FACTORY_GOLD per factory (was 3; income halved)
 constexpr int CITY_COST = 500;          // gold
 constexpr int FACTORY_COST = 400;       // gold
-constexpr int SHIELD_COST = 300;        // shield (added on request): cheapest building, may stand on the border
+constexpr int BUILD_COST_MAX = 30000;   // a city or a factory never costs more than this
+constexpr int SHIELD_COST = 400;        // shield (added on request): may stand on the border; its own price ladder:
+constexpr int SHIELD_COST_STEP = 200;   //   400, 600, 800, 1000, 1000 ... (independent of cities and factories)
+constexpr int SHIELD_COST_MAX = 1000;
+constexpr int MAX_STACK = 99;           // cities / factories stacked on one tile (each counts as one building)
+constexpr int BUILD_DELAY_TICKS = 5;    // a building is finished 0.5 s after it is ordered (paid at once)
 constexpr int SHIELD_RADIUS = 8;        // tiles around a shield that it protects
 constexpr double SHIELD_SPEED_DIV = 2.0; // protected tiles need twice the troop ratio for full capture speed
 constexpr double BUILD_COST_GROWTH = 0.5; // each building of the same type owned raises the price by 50 % (spec: 0, added in balancing)
 
 // ---------------------------------------------------------------- Attacks (3.4)
-constexpr double FRONT_ADVANCE_P = 0.14;  // share of the WHOLE shared border fought over per tick at MAX speed
+constexpr double FRONT_ADVANCE_P = 0.28;  // (was 0.14; doubled on request for faster games) share of the WHOLE shared border fought over per tick at MAX speed
+constexpr double ENEMY_ADVANCE_MUL = 2.0; // against nations and tribes the front moves twice as fast as on neutral land
 // Capture speed is proportional to the troop ratio (added on request): ratio = attack troops / defender troops.
 // speed = clamp(ratio / (RATIO_FULL_SPEED * shield), SPEED_MIN, 1): double the troops = double the speed
 // (10k vs 10k = 0.25, 20k vs 10k = 0.5, 40k vs 10k = 1 = max). Shielded tiles need twice the troops.
@@ -74,7 +81,7 @@ constexpr double NEUTRAL_COST = 2.0;    // troops to take one neutral tile
 constexpr double ATTACK_ATTRITION = 0.004;
 constexpr double TROOP_SPEED = 2.0;     // tiles per tick (travel delay of an attack)
 constexpr double CAPITAL_GOLD_LOOT = 0.5; // share of defender's gold taken with its capital
-constexpr int PEACE_TICKS = 600;        // first 60 s: only neutral land can be attacked (added in balancing)
+constexpr int PEACE_TICKS = 0;          // no peace period (was 600 = 60 s; switched off on request)
 
 // ---------------------------------------------------------------- Battles (3.5.1)
 constexpr double DEF_FACTOR = 1.3;      // P(take) = A / (A + DEF_FACTOR * D)
@@ -120,7 +127,7 @@ constexpr double V_CITY = 40.0;
 constexpr double V_CAPITAL = 80.0;
 
 // ---------------------------------------------------------------- Win (3)
-constexpr double WIN_LAND_SHARE = 0.6;  // spec 0.8; 0.6 with 20 bots (or be the last real nation standing)
+constexpr double WIN_LAND_SHARE = 0.8;  // 80 % of the land (spec value; was 0.6), or be the last real nation standing
 
 // ---- Difficulty (only the AI changes; the rules for the player stay the same)
 enum class Difficulty { Easy = 0, Normal = 1, Hard = 2 };
@@ -133,10 +140,14 @@ struct DifficultyParams
     double mcRunsMul;           // Monte Carlo runs (fewer = worse estimates of P(success))
     double growthMul;           // troop growth of AI nations
     double tribeReady, tribeShare;  // tribes: expand at this share of the cap, with this share of troops
+    double playerTargetMul;     // value of the player's land for the AI (< 1: bots prefer other targets)
 };
 constexpr DifficultyParams DIFFICULTY[3] = {
-    {10, +0.15, 2.5, 2.0, 0.5, 0.85, 0.70, 0.20},   // Easy
-    { 5,  0.00, 1.0, 1.0, 1.0, 1.00, 0.50, 0.30},   // Normal (the balance tested in core_tests)
-    { 3, -0.15, 0.4, 0.5, 1.5, 1.30, 0.40, 0.35},   // Hard
+    {10, +0.15, 2.5, 2.0, 0.5, 0.85, 0.70, 0.20, 0.35},   // Easy: bots mostly fight each other
+    { 5,  0.00, 1.0, 1.0, 1.0, 1.00, 0.50, 0.30, 1.00},   // Normal: the player is a target like any other
+    { 3, -0.15, 0.4, 0.5, 1.5, 1.30, 0.40, 0.35, 1.00},   // Hard
 };
+// No dogpiling: a nation that is already attacked by k other nations is worth 1 / (1 + DOGPILE_K * k)
+// as a target, so neighbours spread their attacks instead of all jumping on the weakest one.
+constexpr double DOGPILE_K = 0.8;
 } // namespace cfg

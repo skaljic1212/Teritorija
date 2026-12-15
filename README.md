@@ -1,7 +1,7 @@
 # Teritorija
 
 Teritorija is a 2D real-time strategy game where you conquer the map of Bosnia and Herzegovina. You play against
-20 AI nations, named after Bosnian cities, and 40 tribes, named after municipalities.
+20 AI nations, named after Bosnian cities, and 60 tribes, named after municipalities.
 
 It was made as a project for the Artificial Intelligence course at ETF Sarajevo. It is written in C++17 and uses
 only the [natID](https://github.com/idzafic) framework (natGUI, plus dataProvider/SQLite for the leaderboard).

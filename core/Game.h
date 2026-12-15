@@ -29,6 +29,10 @@ private:
     std::vector<std::pair<double, int>> _frontScored; // (attacker neighbours + noise, tile)
     GameEvent _lastEvent;
     std::vector<Notice> _notices;   // grows during a game; read by the GUI
+    struct PendingBuild { int tile, nation; Building b; long readyTick; };
+    std::vector<PendingBuild> _pending;     // ordered buildings, finished after BUILD_DELAY_TICKS
+    void stepBuilds();
+    void destroyShield(int tile);
     std::vector<int> _shieldTiles;  // every tile with a shield (shields change owner with the tile)
     long _tick = 0;
     int _landTiles = 0;
@@ -84,6 +88,9 @@ public:
     int buildCost(int nation, Building b) const;
     // SHIELD_SPEED_DIV if tile is within SHIELD_RADIUS of a shield of `owner`, else 1
     double shieldFactor(int tile, int owner) const;
+    struct PendingView { int tile, nation; Building b; double progress; };
+    std::vector<PendingView> pendingBuilds() const;       // buildings under construction (for the GUI)
+    bool underConstruction(int tile) const;
     // 0..1: share of the full capture speed for an attack (troop ratio, shields)
     double captureSpeed(const Attack& a, int tile) const;
 

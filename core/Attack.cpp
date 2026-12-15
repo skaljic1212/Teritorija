@@ -38,9 +38,9 @@ void frontier(const Map& map, int attacker, int target, std::vector<int>& out)
             out.push_back(i);
 }
 
-int tilesPerTick(int n)
+int tilesPerTick(int n, double mul)
 {
-    int k = (int)std::ceil(cfg::FRONT_ADVANCE_P * n);
+    int k = (int)std::ceil(cfg::FRONT_ADVANCE_P * mul * n);
     return std::min(n, std::max(cfg::FRONT_MIN_TILES, k));
 }
 } // namespace battle

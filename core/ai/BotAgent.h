@@ -96,6 +96,7 @@ class BotAgent
     void collectCandidates(const Game& g, const BotView& v, std::vector<Candidate>& out) const;
     void evaluate(const Game& g, const BotView& v, Candidate& c, Rng& mcRng);
     int legTargetOwner(const Game& g, int focusTile) const;
+    double targetMul(const Game& g, int owner) const;   // difficulty + no dogpiling
 
 public:
     BotAgent(int id, const Personality& p);

@@ -2,7 +2,7 @@
 <DevRes>
 	<Translations>
 		<Res id="appTitle" tr="Teritorija"/>
-		<Res id="subtitle" tr="A strategy game of conquering Bosnia against 20 AI nations and 40 tribes"/>
+		<Res id="subtitle" tr="A strategy game of conquering Bosnia against 20 AI nations and 60 tribes"/>
 		<Res id="mGame" tr="Game"/>
 		<Res id="mView" tr="View"/>
 		<Res id="mHelp" tr="Help"/>
@@ -109,7 +109,7 @@
 		<Res id="feedRepelled" tr="Attack repelled: %s lost %d troops"/>
 		<Res id="nationsAlive" tr="Nations: %d / %d alive (top 8)"/>
 		<Res id="appTitleBig" tr="TERITORIJA"/>
-		<Res id="menuStats" tr="Map of Bosnia  ·  20 AI nations  ·  40 tribes  ·  you choose where to start"/>
+		<Res id="menuStats" tr="Map of Bosnia  ·  20 AI nations  ·  60 tribes  ·  you choose where to start"/>
 		<Res id="menuFooter" tr="ETF Sarajevo  ·  Artificial Intelligence  ·  N = new game"/>
 		<Res id="yourName" tr="YOUR NAME"/>
 		<Res id="namePlaceholder" tr="Type your name..."/>
@@ -117,9 +117,9 @@
 		<Res id="close" tr="Close"/>
 		<Res id="leaderTitle" tr="NATIONS  %d / %d   ·   tribes %d"/>
 		<Res id="man1T" tr="1. Goal"/>
-		<Res id="man1B" tr="Conquer 60% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 40 tribes (municipalities, gray)."/>
+		<Res id="man1B" tr="Conquer 80% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 60 tribes (municipalities, gray)."/>
 		<Res id="man2T" tr="2. Start"/>
-		<Res id="man2B" tr="Click the map to choose where you start.|The first 60 s are peace: nations do not attack,|but you can take tribes and neutral land."/>
+		<Res id="man2B" tr="Click the map to choose where you start.|There is no peace period: anyone can attack at once,|so grab the land and tribes around you quickly."/>
 		<Res id="man3T" tr="3. Attack and expand"/>
 		<Res id="man3B" tr="Click enemy or neutral land next to yours.|You send a share of your army: 10/25/50/75%.|An attacking army loses soldiers while fighting."/>
 		<Res id="man4T" tr="4. Capture speed"/>
@@ -127,7 +127,7 @@
 		<Res id="man5T" tr="5. Troops and gold"/>
 		<Res id="man5B" tr="Troops grow by themselves, faster with more land and cities.|Gold comes from land and factories.|Destroy a nation and you take all its gold."/>
 		<Res id="man6T" tr="6. Buildings"/>
-		<Res id="man6B" tr="1 City: more troops, higher cap.  2 Factory: gold.|3 Shield: the enemy needs twice the troops.|Each next building costs more."/>
+		<Res id="man6B" tr="1 City: more troops, higher cap.  2 Factory: gold.|3 Shield (400 → max 1000 gold): attackers need double troops.|Building takes 0.5 s. A captured shield is destroyed."/>
 		<Res id="man7T" tr="7. Defence"/>
 		<Res id="man7B" tr="Attacks on you are red on the map and bottom left.|A counter-attack first cancels their troops 1:1.|X in the attack list cancels it (troops come back)."/>
 		<Res id="man8T" tr="8. Controls"/>

@@ -14,6 +14,7 @@ struct Tile
     Terrain terrain = Terrain::Land;
     std::int8_t owner = -1;             // -1 = neutral, else nation id
     Building building = Building::None;
+    std::uint8_t level = 0;             // stacked buildings on this tile (cities and factories stack; 1 otherwise)
     bool abroad = false;                // outside the country (Bosnia map): never land
 };
 

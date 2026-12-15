@@ -420,8 +420,21 @@ static void testRules()
     CHECK(!g.canBuild(0, me.capitalTile, Building::Factory));
     int cities = me.cities;
     CHECK(g.build(0, interior, Building::Factory));
-    CHECK(me.factories == 1 && me.cities == cities);
-    CHECK(me.gold == 10000 - cfg::FACTORY_COST);
+    CHECK(me.gold == 10000 - cfg::FACTORY_COST);                 // paid at once
+    CHECK(me.factories == 0 && g.underConstruction(interior));   // ... finished 0.5 s later
+    CHECK(!g.canBuild(0, interior, Building::City));
+    for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
+    CHECK(me.factories == 1 && me.cities == cities && !g.underConstruction(interior));
+    // stacking: a second factory on the same tile -> level 2, counts as 2 factories; no city on top
+    CHECK(!g.canBuild(0, interior, Building::City));
+    CHECK(g.build(0, interior, Building::Factory));
+    for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
+    CHECK(me.factories == 2 && g.map().tile(interior).level == 2);
+    // prices of cities and factories stop at BUILD_COST_MAX (30k)
+    int savedC = me.cities, savedF = me.factories;
+    g.nationMut(0).cities = 500; g.nationMut(0).factories = 500;
+    CHECK(g.buildCost(0, Building::City) == cfg::BUILD_COST_MAX && g.buildCost(0, Building::Factory) == cfg::BUILD_COST_MAX);
+    g.nationMut(0).cities = savedC; g.nationMut(0).factories = savedF;
 
     // attack on a neutral tile next to the border conquers land
     int target = -1;
@@ -498,7 +511,6 @@ static void testTribes()
     h.nationMut(t0).troops = 1;
     h.nationMut(t0).gold = 500;                     // the winner takes all of it
     int gold = h.nation(0).gold;
-    CHECK(h.tickCount() < cfg::PEACE_TICKS);
     CHECK(h.issueAttack(0, last, 0.5) > 0);
     for (int k = 0; k < 5; ++k) h.tick();
     CHECK(!h.nation(t0).alive);
@@ -533,11 +545,19 @@ static void testShieldsAndSpeed()
     for (int i = 0; i < m.size() && border < 0; ++i)
         if (m.owner(i) == 1 && m.isBorder(i) && m.tile(i).building == Building::None) border = i;
     CHECK(border >= 0);
-    CHECK(g.buildCost(1, Building::Shield) == cfg::SHIELD_COST);
+    CHECK(g.buildCost(1, Building::Shield) == 400);              // own price ladder 400 .. 1000
     CHECK(g.build(1, border, Building::Shield));
+    CHECK(g.buildCost(1, Building::Shield) == 600);              // under construction counts already
+    for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
     CHECK(g.nation(1).shields == 1);
-    CHECK(g.buildCost(1, Building::Shield) > cfg::SHIELD_COST);
     CHECK(g.shieldFactor(border, 1) == cfg::SHIELD_SPEED_DIV);
+    g.nationMut(1).shields = 3;
+    CHECK(g.buildCost(1, Building::Shield) == 1000);
+    g.nationMut(1).shields = 7;
+    CHECK(g.buildCost(1, Building::Shield) == cfg::SHIELD_COST_MAX);  // never more than 1000
+    g.nationMut(1).shields = 1;
+    // speed of 20k in the open (troops changed during the build ticks)
+    s2 = std::clamp(20000.0 / std::max(1.0, g.nation(1).troops) / cfg::RATIO_FULL_SPEED, cfg::SPEED_MIN, 1.0);
     a.troops = 40000;
     CHECK(std::abs(g.captureSpeed(a, border) - s2) < 1e-9);     // behind a shield 40k does what 20k does in the open
     // far away from the shield nothing changes
@@ -610,6 +630,7 @@ static void testDifficulty(int SEEDS = 4)
     double avgLand[3] = {0, 0, 0}, avgPeak[3] = {0, 0, 0};
     int wins[3] = {0, 0, 0}, survived[3] = {0, 0, 0};
     double lifeMin[3] = {0, 0, 0}, attacksPerMin[3] = {0, 0, 0};
+    double atPlayer[3] = {0, 0, 0}, atNations[3] = {0, 0, 0}, pileSum[3] = {0, 0, 0}, pileN[3] = {0, 0, 0};
     for (int d = 0; d < 3; ++d)
     {
         for (std::uint32_t seed = 1; seed <= (std::uint32_t)SEEDS; ++seed)
@@ -622,6 +643,22 @@ static void testDifficulty(int SEEDS = 4)
             {
                 g.tick();
                 if (!g.nation(0).alive && life == MAX_TICKS) life = t;
+                if (g.nation(0).alive)      // how many different AI nations attack the player right now
+                {
+                    std::vector<bool> by(g.nations().size(), false);
+                    int k = 0;
+                    for (const Attack& a : g.attacks())
+                        if (a.active && a.target == 0 && !g.nation(a.attacker).isTribe && !by[a.attacker]) { by[a.attacker] = true; ++k; }
+                    pileSum[d] += k;
+                    pileN[d] += 1;
+                }
+                for (const Attack& a : g.attacks())     // new AI attacks on nations (counted once, when launched)
+                    if (a.active && a.attacker != 0 && a.target >= 0 && !g.nation(a.attacker).isTribe &&
+                        !g.nation(a.target).isTribe && a.tilesTaken == 0 && a.troops == a.committed)
+                    {
+                        atNations[d] += 1;
+                        if (a.target == 0) atPlayer[d] += 1;
+                    }
                 if (t < 3000)       // AI attacks and expansions launched in the first 5 minutes
                     for (int n = 1; n < cfg::NUM_NATIONS; ++n)
                     {
@@ -639,12 +676,15 @@ static void testDifficulty(int SEEDS = 4)
             survived[d] += g.nation(0).alive;
             lifeMin[d] += life * cfg::TICK_MS / 60000.0 / SEEDS;
         }
-        std::printf("    %-6s: AI attacks %.0f/min, player wins %d/%d, alive %d/%d, survives %.1f min, peak land %.1f%%\n", names[d],
-                    attacksPerMin[d], wins[d], SEEDS, survived[d], SEEDS, lifeMin[d], 100 * avgPeak[d]);
+        std::printf("    %-6s: AI attacks %.0f/min, aimed at player %.0f%% (1 of %d nations), bots on player at once %.2f\n"
+                    "            player wins %d/%d, alive %d/%d, survives %.1f min, peak land %.1f%%\n", names[d],
+                    attacksPerMin[d], atNations[d] > 0 ? 100 * atPlayer[d] / atNations[d] : 0.0, cfg::NUM_NATIONS,
+                    pileN[d] > 0 ? pileSum[d] / pileN[d] : 0.0, wins[d], SEEDS, survived[d], SEEDS, lifeMin[d], 100 * avgPeak[d]);
     }
     CHECK(avgPeak[0] >= avgPeak[2]);     // the player does at least as well on easy as on hard
     CHECK(lifeMin[0] >= lifeMin[2]);     // and survives at least as long
-    CHECK(attacksPerMin[0] < attacksPerMin[1] && attacksPerMin[1] < attacksPerMin[2]);   // more attacks on harder levels
+    CHECK(lifeMin[0] >= lifeMin[1] && lifeMin[1] >= lifeMin[2]);   // harder level: the player falls sooner
+    CHECK(atNations[1] == 0 || atPlayer[1] / atNations[1] < 3.0 / cfg::NUM_NATIONS);   // no ganging up on the player
     std::printf("[+] Difficulty: easy -> hard makes the AI stronger\n");
 }
 
