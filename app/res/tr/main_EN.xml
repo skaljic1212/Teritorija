@@ -122,8 +122,8 @@
 		<Res id="msgAlly" tr="This is your ally: break the alliance first (right click, letter)"/>
 		<Res id="msgTribeLetter" tr="Tribes do not make alliances"/>
 		<Res id="msgAskLater" tr="You asked them recently, try again in a few seconds"/>
-		<Res id="diffEasyD" tr="Slow bots, their troops recover at half speed"/>
-		<Res id="diffNormalD" tr="Bots decide at human speed and recover slower"/>
+		<Res id="diffEasyD" tr="Bots have fewer troops and recover slower"/>
+		<Res id="diffNormalD" tr="Bots have your troop limit, recover a bit slower"/>
 		<Res id="diffHardD" tr="Fast bots with a bigger troop limit than yours"/>
 		<Res id="boardShort" tr="Leaderboard"/>
 		<Res id="goalPill" tr="%.1f%% of %d%%"/>

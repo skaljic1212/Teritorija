@@ -122,8 +122,8 @@
 		<Res id="msgAlly" tr="To je tvoj saveznik: prvo raskini savez (desni klik, pismo)"/>
 		<Res id="msgTribeLetter" tr="Plemena ne sklapaju saveze"/>
 		<Res id="msgAskLater" tr="Nedavno si ih pitao, pokušaj ponovo za par sekundi"/>
-		<Res id="diffEasyD" tr="Spori botovi, vojska im se obnavlja upola sporije"/>
-		<Res id="diffNormalD" tr="Botovi odlučuju brzinom igrača i sporije se obnavljaju"/>
+		<Res id="diffEasyD" tr="Botovi imaju manje vojske i sporije se obnavljaju"/>
+		<Res id="diffNormalD" tr="Botovi imaju tvoj limit vojske, obnavljaju se malo sporije"/>
 		<Res id="diffHardD" tr="Brzi botovi s većim limitom vojske od tvog"/>
 		<Res id="boardShort" tr="Rang lista"/>
 		<Res id="goalPill" tr="%.1f%% od %d%%"/>

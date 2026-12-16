@@ -419,11 +419,11 @@ static void testRules()
     {
         Game f(5, 0);
         const Nation& n = f.nation(0);
-        CHECK(n.troops == 10000 && f.nation(1).troops == 8000);
-        CHECK(Game(5, 0, cfg::NUM_NATIONS, cfg::MAP_W, cfg::MAP_H, cfg::NUM_TRIBES, true, cfg::Difficulty::Easy).nation(1).troops == 7000);
+        CHECK(n.troops == 10000 && f.nation(1).troops == 10000);
+        CHECK(Game(5, 0, cfg::NUM_NATIONS, cfg::MAP_W, cfg::MAP_H, cfg::NUM_TRIBES, true, cfg::Difficulty::Easy).nation(1).troops == 8000);
         CHECK(Game(5, 0, cfg::NUM_NATIONS, cfg::MAP_W, cfg::MAP_H, cfg::NUM_TRIBES, true, cfg::Difficulty::Hard).nation(1).troops == 12000);
         const double cap = 25000;
-        CHECK(std::abs(f.troopCap(0) - cap) < 1e-6 && std::abs(f.troopCap(1) - 20000) < 1e-6);
+        CHECK(std::abs(f.troopCap(0) - cap) < 1e-6 && std::abs(f.troopCap(1) - 25000) < 1e-6);
         f.nationMut(0).troops = cap;
         CHECK(std::abs(f.growthPerTick(0)) < 1e-6);     // full: no growth
         f.nationMut(0).troops = 10000;

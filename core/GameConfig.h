@@ -152,9 +152,9 @@ constexpr int EVENT_SHOW_MS = 3000;     // how long the GUI shows an event messa
 
 // ---------------------------------------------------------------- AI (5)
 // Human-like speed, per difficulty (Easy, Normal, Hard), in ticks of 0.1 s
-constexpr int BOT_THINK_INTERVAL[3] = {15, 10, 6};  // a bot makes one decision about every 1.5 / 1 / 0.6 s (+-30 %)
-constexpr int BOT_BUY_DELAY_MIN[3] = {30, 20, 10};  // time from "I have the gold" to the order of a building ...
-constexpr int BOT_BUY_DELAY_MAX[3] = {80, 60, 30};  // ... random up to this; half of it for a shield under attack
+constexpr int BOT_THINK_INTERVAL[3] = {10, 8, 6};   // a bot makes one decision about every 1 / 0.8 / 0.6 s (+-30 %)
+constexpr int BOT_BUY_DELAY_MIN[3] = {20, 15, 10};  // time from "I have the gold" to the order of a building ...
+constexpr int BOT_BUY_DELAY_MAX[3] = {60, 45, 30};  // ... random up to this; half of it for a shield under attack
 constexpr int READY_HORIZON = 300;      // "ready" compares troops with what the bot can have in 30 s, not with a cap it would take minutes to fill
 constexpr double EXPAND_READY = 0.15;   // below its attackReady a bot still takes neutral land with troops >= 15 % of the cap
 constexpr double COST_SCALE = 20.0 * TROOP_UNIT;     // A* edge cost into region = 1 + strength(region) / COST_SCALE
@@ -184,8 +184,8 @@ constexpr double WIN_LAND_SHARE = 0.8;  // 80 % of the land (spec value; was 0.6
 // ---- Difficulty: the bots are equally smart on every level and follow the player's rules;
 // only the troops they START with differ.
 enum class Difficulty { Easy = 0, Normal = 1, Hard = 2 };
-constexpr double BOT_BASE_CAP[3] = {17500.0, 20000.0, 30000.0};     // troop cap of a smart bot at the start (the player: PLAYER_BASE_CAP)
-constexpr double BOT_GROWTH[3] = {0.55, 0.7, 1.0};                   // smart bots get new troops at this share of the player's speed
+constexpr double BOT_BASE_CAP[3] = {20000.0, 25000.0, 30000.0};     // troop cap of a smart bot at the start (the player: PLAYER_BASE_CAP)
+constexpr double BOT_GROWTH[3] = {0.7, 0.85, 1.0};                   // smart bots get new troops at this share of the player's speed
 constexpr double START_SHARE = 0.4;      // everyone starts with this share of the cap (player 10k, bots 7k / 8k / 12k)
 // No dogpiling: a nation that is already attacked by k other nations is worth 1 / (1 + DOGPILE_K * k)
 // as a target, so neighbours spread their attacks instead of all jumping on the weakest one.
