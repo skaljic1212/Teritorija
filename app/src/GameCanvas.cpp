@@ -121,6 +121,7 @@ void GameCanvas::showMenu()
     _escMenu = _paused = false;
     _screen = Screen::Menu;
     _placing = Building::None;
+    _menuT0 = now();
     startDemo();
     fitToWindow();
     reDraw();
@@ -661,10 +662,11 @@ void GameCanvas::onDraw(const gui::Rect& rect)
     {
         gui::Rect vis;
         visibleRect(vis);
-        gui::Rect box(vis.left, vis.top + vis.height() / 2 - px(36), vis.right, vis.top + vis.height() / 2 + px(36));
-        gui::Shape::drawRect(box, 0.6f, td::ColorID::Black);
-        if (const gui::Font* f = uiFont(40, true)) gui::DrawableString::draw(tr("paused"), box, f, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
-        else _strPaused.draw(box, kFontTitle, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
+        const gui::Point c((vis.left + vis.right) / 2, vis.top + px(92));
+        const gui::Rect box(c.x - px(90), c.y - px(22), c.x + px(90), c.y + px(22));
+        ui::Round::shadow(box, 8, px(1));
+        _round.fill(box, 22, ui::Accent, px(1));
+        textPx(tr("paused"), box, 20, true, td::ColorID::Black, td::TextAlignment::Center);
     }
     if (_screen == Screen::Playing && !_escMenu) drawRing();
     if (_iBeam)     // text cursor (I-beam) drawn at the mouse position
@@ -929,11 +931,14 @@ void GameCanvas::drawSpawnChoice()
     if (_screen != Screen::Playing || !_game->awaitingSpawn()) return;
     gui::Rect vis;
     visibleRect(vis);
-    double s = getScale() > 0 ? getScale() : 1.0;
-    gui::Rect band(vis.left, vis.top, vis.right, vis.top + 48 / s);
-    gui::Shape::drawRect(band, 0.7f, td::ColorID::Black);
-    if (const gui::Font* f = uiFont(22, true)) gui::DrawableString::draw(tr("pickSpawn"), band, f, td::ColorID::Gold, td::TextAlignment::Center, td::VAlignment::Center);
-    else gui::DrawableString::draw(tr("pickSpawn"), band, kFontButton, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
+    const double tw = textW(tr("pickSpawn"), 18, true), cx = (vis.left + vis.right) / 2;
+    const gui::Rect band(cx - tw / 2 - px(52), vis.top + px(14), cx + tw / 2 + px(28), vis.top + px(58));
+    ui::Round::shadow(band, 8, px(1));
+    _round.fill(band, 22, ui::Panel, px(1));
+    _round.wire(band, 22, ui::AccentHot, 2, px(1));
+    const gui::Point ic(band.left + px(28), (band.top + band.bottom) / 2);
+    _star.drawFillAtPointWithScale(ui::AccentHot, ic, px(10));
+    textPx(tr("pickSpawn"), gui::Rect(band.left + px(46), band.top, band.right, band.bottom), 18, true, ui::Text);
     if (_hoverTile < 0) return;
     bool ok = _game->canPlaceHuman(_hoverTile);
     gui::Point c = tileCenter(_hoverTile);
@@ -1233,10 +1238,53 @@ void GameCanvas::textPx(const td::String& t, const gui::Rect& r, double size, bo
 // dark translucent panel with a thin accent line on top
 void GameCanvas::panelPx(const gui::Rect& r, td::ColorID accent)
 {
-    gui::Shape::drawRect(r, 0.78f, td::ColorID::Black);
-    gui::Shape::drawRect(r, td::ColorID::DimGray, 1.0f);
-    gui::Shape::drawRect(gui::Rect(r.left, r.top, r.right, r.top + px(3)), accent);
+    ui::Round::shadow(r, 6, px(1));
+    _round.fill(r, 9, ui::Panel, px(1));
+    _round.wire(r, 9, ui::FieldHot, 1, px(1));
+    _round.fill(gui::Rect(r.left + px(8), r.top + px(8), r.left + px(11), r.top + px(20)), 1.5, accent, px(1));     // coloured mark beside the title
     _overlayRects.push_back(r);
+}
+
+double GameCanvas::textW(const td::String& t, double size, bool bold) const
+{
+    gui::Size sz(0, 0);
+    if (const gui::Font* f = uiFont(size, bold)) f->measureString(t, sz);
+    return sz.width;
+}
+
+// 0..1: how far a button is lit up. On the start screen (redrawn all the time) it fades, elsewhere it switches at once.
+double GameCanvas::hot(const gui::Rect& r, int id)
+{
+    const double want = hovered(r) ? 1 : 0;
+    double& v = _hot[id];
+    if (_screen != Screen::Menu) return v = want;
+    v += (want - v) * 0.22;
+    return v = std::abs(want - v) < 0.02 ? want : v;
+}
+
+// Big box in the middle of the window (pause, end of the game, manual)
+void GameCanvas::dialog(const gui::Rect& panel, td::ColorID edge)
+{
+    gui::Rect vis;
+    visibleRect(vis);
+    gui::Shape::drawRect(vis, 0.6f, td::ColorID::Black);
+    ui::Round::shadow(panel, 18, px(1));
+    _round.fill(panel, 18, ui::Panel, px(1));
+    _round.wire(panel, 18, edge, 2, px(1));
+}
+
+// Rounded button; primary = gold. Grows a little under the cursor.
+void GameCanvas::button(const gui::Rect& b, int id, const td::String& txt, bool primary, double size)
+{
+    const double h = hot(b, id), g = px(2.5) * h;
+    const gui::Rect r(b.left - g, b.top - g * 0.6, b.right + g, b.bottom + g * 0.6);
+    const double rad = std::min(12.0, (b.bottom - b.top) / px(1) * 0.28);
+    if (primary) ui::Round::shadow(r, 5 + 5 * h, px(1));
+    _round.fill(r, rad, primary ? (h > 0.5 ? ui::AccentHot : ui::Accent) : (h > 0.5 ? ui::FieldHot : ui::Field), px(1));
+    if (!primary && h > 0.02)       // gold mark slides in from the left
+        _round.fill(gui::Rect(r.left + px(8), (r.top + r.bottom) / 2 - h * (r.bottom - r.top) * 0.25, r.left + px(12), (r.top + r.bottom) / 2 + h * (r.bottom - r.top) * 0.25), 2, ui::AccentHot, px(1));
+    if (txt.length() > 0) textPx(txt, r, size, true, primary ? td::ColorID::Black : ui::Text, td::TextAlignment::Center);
+    _buttons.push_back({b, id});
 }
 
 td::String GameCanvas::displayName(int n) const
@@ -1266,88 +1314,147 @@ void GameCanvas::showManual()
 // pixels (converted with px()), so the panel looks the same at every zoom.
 void GameCanvas::drawMenu()
 {
-    constexpr double K = 0.8;          // menu size
-    auto mp = [&](double v) { return px(v * K); };
     gui::Rect vis;
     visibleRect(vis);
-    gui::Shape::drawRect(vis, 0.35f, td::ColorID::Black);
-    const double cx = (vis.left + vis.right) / 2, cy = (vis.top + vis.bottom) / 2;
-    const double W = mp(540), H = mp(600);
-    // (gui::Rect normalises top/bottom, so build it with the final bottom)
-    const double top = std::max(vis.top + mp(16), cy - H / 2);
-    gui::Rect panel(cx - W / 2, top, cx + W / 2, top + H);
-    gui::Shape::drawRect(gui::Rect(panel.left + mp(8), panel.top + mp(8), panel.right + mp(8), panel.bottom + mp(8)), 0.45f, td::ColorID::Black);
-    gui::Shape::drawRect(panel, 0.94f, td::ColorID::DarkSlateGray);
-    gui::Shape::drawRect(panel, td::ColorID::Gold, 2.0f);
+    const double t = now() - _menuT0;
+    const double K = std::clamp(vis.height() / px(1) / 680.0, 0.62, 1.1);       // fits small windows too
+    auto mp = [&](double v) { return px(v * K); };
+    // the game behind the menu: darker, and darkest at the edges
+    gui::Shape::drawRect(vis, 0.5f, td::ColorID::Black);
+    for (int i = 0; i < 10; ++i)
+    {
+        const double d = mp(22);
+        const float a = 0.05f * (10 - i);
+        gui::Shape::drawRect(gui::Rect(vis.left + i * d, vis.top, vis.left + (i + 1) * d, vis.bottom), a, td::ColorID::Black);
+        gui::Shape::drawRect(gui::Rect(vis.right - (i + 1) * d, vis.top, vis.right - i * d, vis.bottom), a, td::ColorID::Black);
+    }
 
-    double y = panel.top + mp(34);
-    // title with a drop shadow
-    textPx(tr("appTitleBig"), gui::Rect(panel.left + mp(3), y + mp(3), panel.right + mp(3), y + mp(86)), 70 * K, true, td::ColorID::Black, td::TextAlignment::Center);
-    textPx(tr("appTitleBig"), gui::Rect(panel.left, y, panel.right, y + mp(83)), 70 * K, true, td::ColorID::Gold, td::TextAlignment::Center);
-    y += mp(112);
+    const double in = 1 - std::pow(1 - std::clamp(t / 0.6, 0.0, 1.0), 3);       // everything slides into place
+    const double cx = (vis.left + vis.right) / 2, W = mp(460), LW = mp(560), LH = LW * 214 / 1480;
+    const double panelH = mp(404), total = LH + mp(54) + panelH;
+    double y = (vis.top + vis.bottom) / 2 - total / 2 - mp(10);
 
-    // player name input
-    const double bw = mp(420);
-    textPx(tr("yourName"), gui::Rect(cx - bw / 2, y, cx + bw / 2, y + mp(22)), 15 * K, true, td::ColorID::Silver);
-    y += mp(26);
-    gui::Rect input(cx - bw / 2, y, cx + bw / 2, y + mp(50));
-    if (_nameFocus)     // focused: gold glow around the box
-        gui::Shape::drawRect(gui::Rect(input.left - mp(4), input.top - mp(4), input.right + mp(4), input.bottom + mp(4)), 0.35f, td::ColorID::Gold);
-    gui::Shape::drawRect(input, td::ColorID::WhiteSmoke, _nameFocus ? td::ColorID::Gold : td::ColorID::Gray, _nameFocus ? 2.5f : 1.0f);
+    // word mark
+    const double ly = y - (1 - in) * mp(60);
+    ui::Round::shadow(gui::Rect(cx - LW / 2 + mp(10), ly + mp(8), cx + LW / 2 - mp(10), ly + LH - mp(8)), 26 * K, px(1));
+    _logo.draw(gui::Rect(cx - LW / 2, ly, cx + LW / 2, ly + LH));
+    y += LH + mp(12);
+    const double sw0 = textW(tr("menuStats"), 13 * K, true) / 2 + mp(18);
+    _round.fill(gui::Rect(cx - sw0, y - mp(2), cx + sw0, y + mp(24)), 13 * K, ui::Panel, px(1));
+    textPx(tr("menuStats"), gui::Rect(cx - sw0, y - mp(2), cx + sw0, y + mp(24)), 13 * K, true, ui::Text, td::TextAlignment::Center);
+    y += mp(42) + (1 - in) * mp(50);
+
+    const gui::Rect panel(cx - W / 2, y, cx + W / 2, y + panelH);
+    ui::Round::shadow(panel, 20, px(1));
+    _round.fill(panel, 18, ui::Panel, px(1));
+    _round.wire(panel, 18, ui::FieldHot, 1.5, px(1));
+    const double L = panel.left + mp(28), R = panel.right - mp(28), bw = R - L;
+    y = panel.top + mp(20);
+
+    // player name
+    textPx(tr("yourName"), gui::Rect(L, y, R, y + mp(18)), 12 * K, true, ui::Muted);
+    y += mp(22);
+    const gui::Rect input(L, y, R, y + mp(46));
+    _round.fill(input, 10, ui::Field, px(1));
+    _round.wire(input, 10, _nameFocus ? ui::AccentHot : ui::FieldHot, _nameFocus ? 2 : 1, px(1));
     _buttons.push_back({input, BtnNameBox});
-    const gui::Rect inner(input.left + mp(14), input.top, input.right - mp(10), input.bottom);
-    const gui::Font* fName = uiFont(22 * K, true);
+    const gui::Rect inner(input.left + mp(16), input.top, input.right - mp(12), input.bottom);
     if (_playerName.empty())
-        textPx(_nameFocus ? tr("namePlaceholder") : tr("nameClick"), gui::Rect(inner.left + mp(6), inner.top, inner.right, inner.bottom), 18 * K, false, td::ColorID::DarkGray);
+        textPx(_nameFocus ? tr("namePlaceholder") : tr("nameClick"), gui::Rect(inner.left + mp(6), inner.top, inner.right, inner.bottom), 17 * K, false, ui::Muted);
     else
-        textPx(td::String(_playerName.c_str()), inner, 22 * K, true, td::ColorID::Black);
+        textPx(td::String(_playerName.c_str()), inner, 21 * K, true, ui::Text);
     // blinking caret after the text (solid for 0.6 s after each key)
     if (_nameFocus && (now() - _caretT0 < 0.6 || std::fmod(now() - _caretT0, 1.0) < 0.55))
     {
-        double tw = 0;
-        if (!_playerName.empty() && fName)
-        {
-            gui::Size sz;
-            fName->measureString(_playerName.c_str(), _playerName.size(), sz);
-            tw = sz.width;
-        }
-        double xc = std::min(inner.left + tw + mp(2), inner.right - mp(2));
-        gui::Shape::drawRect(gui::Rect(xc, input.top + mp(11), xc + mp(2.5), input.bottom - mp(11)), td::ColorID::Black);
+        const double tw = _playerName.empty() ? 0 : textW(td::String(_playerName.c_str()), 21 * K, true);
+        const double xc = std::min(inner.left + tw + mp(2), inner.right - mp(2));
+        gui::Shape::drawRect(gui::Rect(xc, input.top + mp(11), xc + mp(2.5), input.bottom - mp(11)), ui::AccentHot);
     }
     y += mp(62);
 
-    // difficulty: three toggle buttons
-    textPx(tr("difficulty"), gui::Rect(cx - bw / 2, y, cx + bw / 2, y + mp(22)), 15 * K, true, td::ColorID::Silver);
-    y += mp(26);
+    // difficulty: one switch with three parts, the marker slides to the chosen one
+    textPx(tr("difficulty"), gui::Rect(L, y, R, y + mp(18)), 12 * K, true, ui::Muted);
+    y += mp(22);
     {
-        const double gap = mp(8), dw = (bw - 2 * gap) / 3;
-        const td::ColorID accent[3] = {td::ColorID::MediumSeaGreen, td::ColorID::GoldenRod, td::ColorID::Crimson};
+        const td::ColorID accent[3] = {td::ColorID::DarkSeaGreen, ui::Accent, td::ColorID::IndianRed};
         const char* keys[3] = {"diffEasy", "diffNormal", "diffHard"};
+        const char* info[3] = {"diffEasyD", "diffNormalD", "diffHardD"};
+        const double dw = bw / 3, h = mp(42);
+        _round.fill(gui::Rect(L, y, R, y + h), 10, ui::Field, px(1));
+        _diffPos += ((int)_difficulty - _diffPos) * 0.2;
+        _round.fill(gui::Rect(L + _diffPos * dw + mp(3), y + mp(3), L + (_diffPos + 1) * dw - mp(3), y + h - mp(3)), 8, accent[(int)_difficulty], px(1));
         for (int i = 0; i < 3; ++i)
         {
-            gui::Rect b(cx - bw / 2 + i * (dw + gap), y, cx - bw / 2 + i * (dw + gap) + dw, y + mp(42));
-            bool sel = (int)_difficulty == i, hover = hovered(b);
-            gui::Shape::drawRect(b, sel ? accent[i] : (hover ? td::ColorID::SlateGray : td::ColorID::DimGray),
-                                 sel ? td::ColorID::White : td::ColorID::Black, sel ? 2.5f : 1.0f);
-            textPx(tr(keys[i]), b, 18 * K, true, td::ColorID::White, td::TextAlignment::Center);
+            const gui::Rect b(L + i * dw, y, L + (i + 1) * dw, y + h);
+            const bool sel = (int)_difficulty == i;
+            textPx(tr(keys[i]), b, 16 * K, true, sel ? td::ColorID::Black : hovered(b) ? ui::AccentHot : ui::Text, td::TextAlignment::Center);
             _buttons.push_back({b, BtnDiffEasy + i});
         }
+        y += h + mp(5);
+        textPx(tr(info[(int)_difficulty]), gui::Rect(L, y, R, y + mp(18)), 12 * K, false, ui::Muted, td::TextAlignment::Center);
     }
-    y += mp(62);
+    y += mp(30);
 
-    struct B { int id; const char* key; bool primary; };
-    const B btns[] = {{BtnNew, "newGame", true}, {BtnHowTo, "howToPlay", false}, {BtnBoard, "showBoard", false}, {BtnExit, "exit", false}};
-    for (const B& bt : btns)
+    // play: gold, crossed swords, a light runs over it every few seconds
     {
-        double bh = bt.primary ? mp(64) : mp(48);
-        gui::Rect b(cx - bw / 2, y, cx + bw / 2, y + bh);
-        bool hover = hovered(b);
-        td::ColorID fill = bt.primary ? (hover ? td::ColorID::Gold : td::ColorID::GoldenRod) : (hover ? td::ColorID::SlateGray : td::ColorID::DimGray);
-        gui::Shape::drawRect(b, fill, hover ? td::ColorID::White : td::ColorID::Black, hover ? 2.5f : 1.0f);
-        textPx(tr(bt.key), b, (bt.primary ? 27 : 19) * K, true, bt.primary ? td::ColorID::Black : td::ColorID::White, td::TextAlignment::Center);
-        _buttons.push_back({b, bt.id});
-        y += bh + mp(12);
+        const gui::Rect b(L, y, R, y + mp(62));
+        button(b, BtnNew, td::String(), true, 0);
+        const double ph = std::fmod(t, 3.2) / 0.7;
+        if (ph < 1)
+        {
+            const double x0 = b.left + mp(14), x1 = b.right - mp(14), x = x0 + ph * (x1 - x0);
+            for (int i = -3; i <= 3; ++i)
+            {
+                const double a = std::max(x0, x + i * mp(7)), e = std::min(x1, x + (i + 1) * mp(7));
+                if (e > a) gui::Shape::drawRect(gui::Rect(a, b.top + px(1), e, b.bottom - px(1)), 0.11f * (4 - std::abs(i)), td::ColorID::White);
+            }
+        }
+        const double tw = textW(tr("newGame"), 25 * K, true), ic = mp(17), x = cx - (tw + mp(48)) / 2, cyb = (b.top + b.bottom) / 2;
+        _swordR.drawFillAtPointWithScale(td::ColorID::Black, gui::Point(x + ic, cyb), ic);
+        _swordL.drawFillAtPointWithScale(td::ColorID::Black, gui::Point(x + ic, cyb), ic);
+        textPx(tr("newGame"), gui::Rect(x + mp(48), b.top, b.right, b.bottom), 25 * K, true, td::ColorID::Black);
     }
+    y += mp(76);
+
+    // three small buttons with icons
+    struct B { int id; const char* key; };
+    const B bs[3] = {{BtnHowTo, "howToPlay"}, {BtnBoard, "boardShort"}, {BtnExit, "exit"}};
+    const double gap = mp(10), sw = (bw - 2 * gap) / 3;
+    for (int i = 0; i < 3; ++i)
+    {
+        const gui::Rect b(L + i * (sw + gap), y, L + i * (sw + gap) + sw, y + mp(62));
+        const double h = hot(b, bs[i].id);
+        _round.fill(b, 10, h > 0.5 ? ui::FieldHot : ui::Field, px(1));
+        if (h > 0.02) _round.wire(b, 10, ui::Accent, 1.5 * h, px(1));
+        const gui::Point c((b.left + b.right) / 2, b.top + mp(22) - h * mp(2));
+        const td::ColorID ink = h > 0.5 ? ui::AccentHot : ui::Text;
+        if (i == 0) textPx("?", gui::Rect(c.x - mp(20), c.y - mp(14), c.x + mp(20), c.y + mp(14)), 23 * K, true, ink, td::TextAlignment::Center);
+        else if (i == 1)            // podium
+        {
+            const double hs[3] = {9, 16, 6};
+            for (int k = 0; k < 3; ++k)
+                gui::Shape::drawRect(gui::Rect(c.x + mp(-13 + 9 * k), c.y + mp(8 - hs[k]), c.x + mp(-5 + 9 * k), c.y + mp(8)), ink);
+        }
+        else icons::drawCross(c, mp(7), ink, (float)mp(3));
+        textPx(tr(bs[i].key), gui::Rect(b.left, b.bottom - mp(24), b.right, b.bottom - mp(6)), 12.5 * K, true, ink, td::TextAlignment::Center);
+        _buttons.push_back({b, bs[i].id});
+    }
+    y += mp(74);
+    // language (each one written in itself); choosing the other one restarts the game
+    {
+        const bool en = std::string(getTranslationLang().getExtension().c_str()) == "EN";
+        const double h = mp(32), w = bw / 2;
+        _round.fill(gui::Rect(L, y, R, y + h), 9, ui::Field, px(1));
+        _round.fill(gui::Rect(L + en * w + mp(3), y + mp(3), L + (en + 1) * w - mp(3), y + h - mp(3)), 7, ui::Text, px(1));
+        const char* names[2] = {"Bosanski", "English"};
+        for (int i = 0; i < 2; ++i)
+        {
+            const gui::Rect b(L + i * w, y, L + (i + 1) * w, y + h);
+            textPx(names[i], b, 13 * K, true, (i == 1) == en ? td::ColorID::Black : hovered(b) ? ui::AccentHot : ui::Text, td::TextAlignment::Center);
+            _buttons.push_back({b, i == 0 ? BtnLangBA : BtnLangEN});
+        }
+    }
+    textPx(tr("menuFooter"), gui::Rect(vis.left, vis.bottom - mp(28), vis.right, vis.bottom - mp(8)), 11 * K, false, ui::Muted, td::TextAlignment::Center);
 }
 
 // "How to play": the whole manual in two columns
@@ -1355,14 +1462,13 @@ void GameCanvas::drawManual()
 {
     gui::Rect vis;
     visibleRect(vis);
-    gui::Shape::drawRect(vis, 0.6f, td::ColorID::Black);
+    _buttons.clear();
     const double cx = (vis.left + vis.right) / 2;
-    const double W = std::min(px(1000), vis.width() - px(30)), H = std::min(px(680), vis.height() - px(30));
+    const double W = std::min(px(1040), vis.width() - px(30)), H = std::min(px(680), vis.height() - px(30));
     const double top = vis.top + std::max(px(15), (vis.height() - H) / 2);
     gui::Rect panel(cx - W / 2, top, cx + W / 2, top + H);
-    gui::Shape::drawRect(panel, 0.96f, td::ColorID::DarkSlateGray);
-    gui::Shape::drawRect(panel, td::ColorID::Gold, 2.0f);
-    textPx(tr("howToPlay"), gui::Rect(panel.left, panel.top + px(12), panel.right, panel.top + px(56)), 32, true, td::ColorID::Gold, td::TextAlignment::Center);
+    dialog(panel, ui::FieldHot);
+    textPx(tr("howToPlay"), gui::Rect(panel.left, panel.top + px(12), panel.right, panel.top + px(56)), 28, true, ui::AccentHot, td::TextAlignment::Center);
 
     const int N = 8;
     const double colW = (W - px(60)) / 2, top2 = panel.top + px(70), rowH = (H - px(150)) / 4;
@@ -1371,27 +1477,27 @@ void GameCanvas::drawManual()
         double x = panel.left + px(20) + (i % 2) * (colW + px(20)), y = top2 + (i / 2) * rowH;
         td::String id;
         id.format("man%dT", i + 1);
-        textPx(tr(id.c_str()), gui::Rect(x, y, x + colW, y + px(24)), 18, true, td::ColorID::Gold);
+        _round.fill(gui::Rect(x, y, x + colW, y + rowH - px(8)), 10, ui::Field, px(1));
+        x += px(14);
+        y += px(7);
+        textPx(tr(id.c_str()), gui::Rect(x, y, x + colW - px(20), y + px(22)), 16, true, ui::AccentHot);
         id.format("man%dB", i + 1);
         // body: one drawn line per '|'
         std::string body = tr(id.c_str()).c_str();
-        double ly = y + px(26);
+        double ly = y + px(24);
         size_t pos = 0;
         while (pos <= body.size())
         {
             size_t nl = body.find('|', pos);
             std::string line = body.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-            textPx(td::String(line.c_str()), gui::Rect(x, ly, x + colW, ly + px(19)), 14, false, td::ColorID::White);
-            ly += px(19);
+            textPx(td::String(line.c_str()), gui::Rect(x, ly, x + colW - px(20), ly + px(18)), 12.5, false, ui::Text);
+            ly += px(18);
             if (nl == std::string::npos) break;
             pos = nl + 1;
         }
     }
     gui::Rect b(cx - px(150), panel.bottom - px(64), cx + px(150), panel.bottom - px(16));
-    bool hover = hovered(b);
-    gui::Shape::drawRect(b, hover ? td::ColorID::Gold : td::ColorID::GoldenRod, hover ? td::ColorID::White : td::ColorID::Black, hover ? 2.5f : 1.0f);
-    textPx(tr("close"), b, 21, true, td::ColorID::Black, td::TextAlignment::Center);
-    _buttons.push_back({b, BtnCloseManual});
+    button(b, BtnCloseManual, tr("close"), true, 20);
 }
 
 // Map overlays while playing: my attacks (with cancel buttons) above the bottom bar,
@@ -1421,33 +1527,59 @@ void GameCanvas::drawHud()
         gui::Rect panel(vis.left + px(12), vis.bottom - px(12) - H, vis.left + px(12) + W, vis.bottom - px(12));
         panelPx(panel);
         attacksTop = panel.top - px(8);
-        textPx(tr("myAttacks"), gui::Rect(panel.left + px(12), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, td::ColorID::Gold);
+        textPx(tr("myAttacks"), gui::Rect(panel.left + px(17), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, ui::Text);
         double y = panel.top + px(26);
         for (const Attack* a : mine)
         {
             gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(3));
-            gui::Shape::drawRect(row, 0.12f, td::ColorID::White);
-            gui::Shape::drawRect(gui::Rect(row.left, row.top, row.left + px(6), row.bottom), a->target < 0 ? pal::Neutral : pal::fill(a->target));
+            _round.fill(row, 5, ui::Field, px(1));
+            _round.fill(gui::Rect(row.left + px(5), row.top + px(5), row.left + px(9), row.bottom - px(5)), 2, a->target < 0 ? pal::Neutral : pal::fill(a->target), px(1));
+            // thin line: how much of the sent army is still alive
+            gui::Shape::drawRect(gui::Rect(row.left + px(14), row.bottom - px(2.5), row.left + px(14) + std::clamp(a->troops / std::max(1.0, a->committed), 0.0, 1.0) * (row.width() - px(46)), row.bottom - px(1)), ui::Accent);
             td::String who = a->target < 0 ? tr("expansion") : displayName(a->target);
             s.format(a->delayTicks > 0 ? tr("attackRowMarch").c_str() : tr("attackRow").c_str(), who.c_str(), compact(a->troops).c_str(), a->tilesTaken);
-            textPx(s, gui::Rect(row.left + px(14), row.top, row.right - px(28), row.bottom), 11, true, td::ColorID::White);
+            textPx(s, gui::Rect(row.left + px(14), row.top, row.right - px(28), row.bottom - px(1)), 11, true, ui::Text);
             gui::Rect x(row.right - px(22), row.top + px(2), row.right - px(2), row.bottom - px(2));
             bool hv = hovered(x);
-            gui::Shape::drawRect(x, hv ? td::ColorID::Red : td::ColorID::Firebrick, td::ColorID::White, hv ? 1.5f : 0.5f);
-            textPx("X", x, 11, true, td::ColorID::White, td::TextAlignment::Center);
+            _round.fill(x, 5, hv ? td::ColorID::Red : ui::Danger, px(1));
+            icons::drawCross(gui::Point((x.left + x.right) / 2, (x.top + x.bottom) / 2), px(3.5), td::ColorID::White, (float)px(1.6));
             _buttons.push_back({x, BtnCancelAttack + a->id});
             y += rowH;
         }
         for (const Attack* a : incoming)
         {
             gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(3));
-            gui::Shape::drawRect(row, 0.25f, td::ColorID::Red);
+            _round.fill(row, 5, td::ColorID::Maroon, px(1));
             s.format(tr("incomingRow").c_str(), displayName(a->attacker).c_str(), compact(a->troops).c_str(), a->tilesTaken);
             textPx(s, gui::Rect(row.left + px(10), row.top, row.right - px(6), row.bottom), 11, true, td::ColorID::White);
             y += rowH;
         }
     }
     drawDiplomacy(attacksTop);
+
+    // ---- top centre: time, speed and the way to victory
+    if (_screen == Screen::Playing && !_game->awaitingSpawn())
+    {
+        const double cx = (vis.left + vis.right) / 2, W = px(330), share = _game->landShare(me);
+        const gui::Rect pill(cx - W / 2, vis.top + px(12), cx + W / 2, vis.top + px(46));
+        ui::Round::shadow(pill, 6, px(1));
+        _round.fill(pill, 17, ui::Panel, px(1));
+        _round.wire(pill, 17, ui::FieldHot, 1, px(1));
+        _overlayRects.push_back(pill);
+        const long secs = _game->tickCount() * cfg::TICK_MS / 1000;
+        s.format("%ld:%02ld", secs / 60, secs % 60);
+        textPx(s, gui::Rect(pill.left + px(16), pill.top, pill.left + px(66), pill.bottom), 15, true, ui::Text);
+        s.format("x%d", _speed);
+        const gui::Rect sp(pill.left + px(66), pill.top + px(8), pill.left + px(94), pill.bottom - px(8));
+        _round.fill(sp, 6, _speed > 1 ? ui::Accent : ui::Field, px(1));
+        textPx(s, sp, 11, true, _speed > 1 ? td::ColorID::Black : ui::Text, td::TextAlignment::Center);
+        const gui::Rect bar(pill.left + px(106), pill.top + px(12), pill.right - px(100), pill.bottom - px(12));
+        _round.fill(bar, 5, ui::Field, px(1));
+        const double f = std::clamp(share / cfg::WIN_LAND_SHARE, 0.0, 1.0);
+        _round.fill(gui::Rect(bar.left, bar.top, bar.left + std::max(px(10), f * bar.width()), bar.bottom), 5, ui::AccentHot, px(1));
+        s.format(tr("goalPill").c_str(), 100 * share, (int)std::lround(100 * cfg::WIN_LAND_SHARE));
+        textPx(s, gui::Rect(bar.right + px(8), pill.top, pill.right - px(10), pill.bottom), 12, true, ui::Text, td::TextAlignment::Right);
+    }
 
     // ---- leaderboard: top left (5 largest nations + me)
     std::vector<const Nation*> order;
@@ -1464,16 +1596,19 @@ void GameCanvas::drawHud()
     bool meShown = false;
     for (size_t k = 0; k < order.size() && k < 5; ++k) { ++shown; meShown = meShown || order[k]->id == me; }
     int lines = shown + (meShown || !_game->nation(me).alive ? 0 : 1);
-    gui::Rect lb(vis.left + px(12), vis.top + px(12), vis.left + px(12) + LW, vis.top + px(12) + px(30) + lines * lineH);
+    gui::Rect lb(vis.left + px(12), vis.top + px(12), vis.left + px(12) + LW, vis.top + px(12) + px(32) + lines * lineH);
     panelPx(lb);
     s.format(tr("leaderTitle").c_str(), alive, _game->numNations(), tribesAlive);
-    textPx(s, gui::Rect(lb.left + px(10), lb.top + px(5), lb.right - px(6), lb.top + px(21)), 10, true, td::ColorID::Gold);
-    double y = lb.top + px(24);
+    textPx(s, gui::Rect(lb.left + px(17), lb.top + px(6), lb.right - px(6), lb.top + px(22)), 10, true, ui::Text);
+    double y = lb.top + px(26);
     auto row = [&](const Nation& n, int rank)
     {
-        gui::Shape::drawRect(gui::Rect(lb.left + px(10), y + px(4), lb.left + px(19), y + px(13)), pal::fill(n.id));
+        // bar behind the name: land compared with the largest nation
+        const double part = order.empty() ? 0 : double(n.tiles) / std::max(1, order[0]->tiles);
+        _round.fill(gui::Rect(lb.left + px(7), y + px(1), lb.left + px(7) + std::max(px(14), part * (LW - px(14))), y + lineH - px(1)), 4, n.id == me ? ui::FieldHot : ui::Field, px(1));
+        _badge.drawFillAtPointWithScale(pal::fill(n.id), gui::Point(lb.left + px(15), y + lineH / 2), px(4.5));
         s.format("%d. %s", rank, displayName(n.id).c_str());
-        td::ColorID c = n.id == me ? td::ColorID::Gold : td::ColorID::White;
+        td::ColorID c = n.id == me ? ui::AccentHot : ui::Text;
         textPx(s, gui::Rect(lb.left + px(25), y, lb.right - px(54), y + lineH), 10, n.id == me, c);
         s.format("%.1f%%", 100 * _game->landShare(n.id));
         textPx(s, gui::Rect(lb.right - px(54), y, lb.right - px(10), y + lineH), 10, true, c, td::TextAlignment::Right);
@@ -1558,25 +1693,13 @@ void GameCanvas::drawEscMenu()
     gui::Rect vis;
     visibleRect(vis);
     _buttons.clear();               // the HUD behind the menu is not clickable
-    gui::Shape::drawRect(vis, 0.55f, td::ColorID::Black);
     const double cx = (vis.left + vis.right) / 2, cy = (vis.top + vis.bottom) / 2;
-    gui::Rect panel(cx - px(190), cy - px(125), cx + px(190), cy + px(125));
-    gui::Shape::drawRect(gui::Rect(panel.left + px(7), panel.top + px(7), panel.right + px(7), panel.bottom + px(7)), 0.45f, td::ColorID::Black);
-    gui::Shape::drawRect(panel, 0.96f, td::ColorID::DarkSlateGray);
-    gui::Shape::drawRect(panel, td::ColorID::Gold, 2.0f);
-    textPx(tr("paused"), gui::Rect(panel.left, panel.top + px(16), panel.right, panel.top + px(72)), 38, true, td::ColorID::Gold, td::TextAlignment::Center);
-    struct B { int id; td::String txt; bool primary; };
-    const B bs[2] = {{BtnResume, tr("resume"), true}, {BtnBackToMenu, tr("backToMenu"), false}};
-    for (int i = 0; i < 2; ++i)
-    {
-        const double y = panel.top + px(92) + i * px(68);
-        gui::Rect b(cx - px(150), y, cx + px(150), y + px(54));
-        const bool hover = hovered(b);
-        const td::ColorID fill = bs[i].primary ? (hover ? td::ColorID::Gold : td::ColorID::GoldenRod) : (hover ? td::ColorID::SlateGray : td::ColorID::DimGray);
-        gui::Shape::drawRect(b, fill, hover ? td::ColorID::White : td::ColorID::Black, hover ? 2.0f : 1.0f);
-        textPx(bs[i].txt, b, 21, true, bs[i].primary ? td::ColorID::Black : td::ColorID::White, td::TextAlignment::Center);
-        _buttons.push_back({b, bs[i].id});
-    }
+    const gui::Rect panel(cx - px(185), cy - px(127), cx + px(185), cy + px(127));
+    dialog(panel, ui::FieldHot);
+    _logo.draw(gui::Rect(cx - px(100), panel.top + px(22), cx + px(100), panel.top + px(51)));
+    textPx(tr("paused"), gui::Rect(panel.left, panel.top + px(58), panel.right, panel.top + px(96)), 26, true, ui::AccentHot, td::TextAlignment::Center);
+    button(gui::Rect(cx - px(150), panel.top + px(108), cx + px(150), panel.top + px(164)), BtnResume, tr("resume"), true, 21);
+    button(gui::Rect(cx - px(150), panel.top + px(180), cx + px(150), panel.top + px(230)), BtnBackToMenu, tr("backToMenu"), false, 18);
 }
 
 // ------------------------------------------------------------------ round menu of a nation (right click)
@@ -1651,7 +1774,7 @@ void GameCanvas::drawRing()
     const gui::Point c = ringCenter();
     const int hit = ringHit(_hoverPt);
 
-    _badge.drawFillAtPointWithScale(td::ColorID::DarkSlateGray, c, R * 1.05);
+    _badge.drawFillAtPointWithScale(ui::Panel, c, R * 1.05);
     const bool active[4] = {true, !own && !allied, !own && !n.isTribe, !own && !allied};
     const td::ColorID hot[4] = {td::ColorID::LightSkyBlue, td::ColorID::LightCoral, allied ? td::ColorID::LightCoral : td::ColorID::LightGreen, td::ColorID::LightCoral};
     for (int i = 0; i < 4; ++i)
@@ -1679,7 +1802,7 @@ void GameCanvas::drawRing()
     else if (hit == RingLetter && active[2]) s = allied ? tr("ringBreak") : tr("ringAlly");
     else s = displayName(n.id);
     const gui::Rect cap(c.x - px(85), c.y - px(RING_R + 32), c.x + px(85), c.y - px(RING_R + 10));
-    gui::Shape::drawRect(cap, 0.85f, td::ColorID::Black);
+    _round.fill(cap, 11, ui::Panel, px(1));
     textPx(s, cap, 12, true, allied ? td::ColorID::LightGreen : td::ColorID::White, td::TextAlignment::Center);
 
     if (!_ringInfo) return;
@@ -1699,9 +1822,9 @@ void GameCanvas::drawRing()
     left = std::clamp(left, vis.left + px(6), std::max(vis.left + px(6), vis.right - W - px(6)));
     const double top = std::clamp(c.y - H / 2, vis.top + px(6), std::max(vis.top + px(6), vis.bottom - H - px(6)));
     const gui::Rect card(left, top, left + W, top + H);
-    gui::Shape::drawRect(card, 0.88f, td::ColorID::Black);
-    gui::Shape::drawRect(card, td::ColorID::DimGray, 1.0f);
-    gui::Shape::drawRect(gui::Rect(card.left, card.top, card.right, card.top + px(3)), pal::fill(n.id));
+    ui::Round::shadow(card, 6, px(1));
+    _round.fill(card, 10, ui::Panel, px(1));
+    _round.wire(card, 10, pal::fill(n.id), 1.5, px(1));
     textPx(displayName(n.id), gui::Rect(card.left + px(10), card.top + px(7), card.right - px(10), card.top + px(29)), 14, true, td::ColorID::Gold);
     double y = card.top + px(32);
     for (const Row& w : rows)
@@ -1743,25 +1866,25 @@ void GameCanvas::drawDiplomacy(double bottom)
     const double H = px(26) + in.size() * inH + (out.size() + al.size() + _dipMsgs.size()) * rowH + px(5);
     const gui::Rect panel(vis.left + px(12), bottom - H, vis.left + px(12) + W, bottom);
     panelPx(panel, in.empty() ? td::ColorID::SeaGreen : td::ColorID::LimeGreen);
-    textPx(tr("dipTitle"), gui::Rect(panel.left + px(12), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, td::ColorID::LightGreen);
+    textPx(tr("dipTitle"), gui::Rect(panel.left + px(17), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, td::ColorID::LightGreen);
     double y = panel.top + px(26);
     td::String s;
     for (const Game::Offer& o : in)         // a letter for me: accept or refuse
     {
         const gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + inH - px(3));
-        gui::Shape::drawRect(row, 0.16f, td::ColorID::LightGreen);
-        gui::Shape::drawRect(gui::Rect(row.left, row.top, row.left + px(6), row.bottom), pal::fill(o.from));
+        _round.fill(row, 6, ui::Field, px(1));
+        _round.fill(gui::Rect(row.left + px(4), row.top + px(5), row.left + px(8), row.bottom - px(6)), 2, pal::fill(o.from), px(1));
         const double cy = (row.top + row.bottom) / 2;
         icons::drawLetter(gui::Point(row.left + px(21), cy), px(9), td::ColorID::White, td::ColorID::DarkSlateGray, (float)px(1.2));
         s.format(tr("dipAsks").c_str(), displayName(o.from).c_str());
         textPx(s, gui::Rect(row.left + px(37), row.top, row.right - px(62), row.bottom), 11, true, td::ColorID::White);
         // time left for the answer
         const double f = std::clamp(double(o.expires - _game->tickCount()) / cfg::OFFER_TICKS, 0.0, 1.0);
-        gui::Shape::drawRect(gui::Rect(row.left + px(6), row.bottom - px(2), row.left + px(6) + f * (row.width() - px(6)), row.bottom), td::ColorID::LimeGreen);
+        gui::Shape::drawRect(gui::Rect(row.left + px(6), row.bottom - px(2), row.left + px(6) + f * (row.width() - px(12)), row.bottom - px(0.5)), td::ColorID::LimeGreen);
         const gui::Rect yes(row.right - px(56), row.top + px(3), row.right - px(31), row.bottom - px(4));
         const gui::Rect no(row.right - px(27), row.top + px(3), row.right - px(2), row.bottom - px(4));
-        gui::Shape::drawRect(yes, hovered(yes) ? td::ColorID::LimeGreen : td::ColorID::SeaGreen, td::ColorID::White, hovered(yes) ? 1.5f : 0.5f);
-        gui::Shape::drawRect(no, hovered(no) ? td::ColorID::Red : td::ColorID::Firebrick, td::ColorID::White, hovered(no) ? 1.5f : 0.5f);
+        _round.fill(yes, 5, hovered(yes) ? td::ColorID::LimeGreen : td::ColorID::SeaGreen, px(1));
+        _round.fill(no, 5, hovered(no) ? td::ColorID::Red : ui::Danger, px(1));
         icons::drawCheck(gui::Point((yes.left + yes.right) / 2, (yes.top + yes.bottom) / 2), px(6), td::ColorID::White, (float)px(2));
         icons::drawCross(gui::Point((no.left + no.right) / 2, (no.top + no.bottom) / 2), px(5), td::ColorID::White, (float)px(2));
         _buttons.push_back({yes, BtnAcceptOffer + o.from});
@@ -1787,35 +1910,36 @@ void GameCanvas::drawOverOverlay()
 {
     gui::Rect vis;
     visibleRect(vis);
-    gui::Shape::drawRect(vis, 0.45f, td::ColorID::Black);
-    double cx = (vis.left + vis.right) / 2, top = vis.top + std::max(px(20), vis.height() / 2 - px(170));
-    gui::Rect panel(cx - px(260), top, cx + px(260), top + px(330));
-    gui::Shape::drawRect(gui::Rect(panel.left + px(8), panel.top + px(8), panel.right + px(8), panel.bottom + px(8)), 0.45f, td::ColorID::Black);
-    gui::Shape::drawRect(panel, 0.94f, td::ColorID::DarkSlateGray);
-    bool won = _game->playerWon();
-    gui::Shape::drawRect(panel, won ? td::ColorID::Gold : td::ColorID::Crimson, 2.0f);
-    auto text = [&](const td::String& t, double y, double h, double size, bool bold, td::ColorID c)
+    const bool won = _game->playerWon();
+    const double cx = (vis.left + vis.right) / 2, cy = (vis.top + vis.bottom) / 2;
+    const gui::Rect panel(cx - px(270), cy - px(165), cx + px(270), cy + px(165));
+    _buttons.clear();
+    dialog(panel, won ? ui::AccentHot : ui::Danger);
+    const gui::Point e(cx, panel.top + px(4));          // emblem on the top edge
+    _badge.drawFillAndWireAtPointWithScale(ui::Panel, won ? ui::AccentHot : ui::Danger, e, px(34));
+    _swordR.drawFillAtPointWithScale(won ? ui::AccentHot : ui::Text, e, px(19));
+    _swordL.drawFillAtPointWithScale(won ? ui::AccentHot : ui::Text, e, px(19));
+    textPx(won ? tr("youWon") : tr("youLost"), gui::Rect(panel.left, panel.top + px(44), panel.right, panel.top + px(104)), 44, true,
+           won ? ui::AccentHot : td::ColorID::IndianRed, td::TextAlignment::Center);
+    const int me = _game->humanId(), w = _game->winner();
+    const long secs = _game->tickCount() * cfg::TICK_MS / 1000;
+    td::String v[3];
+    v[0].format("%ld:%02ld", secs / 60, secs % 60);
+    v[1].format("%.1f%%", 100.0 * _game->landShare(me));
+    if (w >= 0) v[2] = displayName(w); else v[2] = "-";
+    const td::String names[3] = {tr("gameTime"), tr("colLand"), tr("winner")};
+    const double gap = px(10), tw = (px(540) - px(48) - 2 * gap) / 3;
+    for (int i = 0; i < 3; ++i)
     {
-        gui::Rect r(panel.left, y, panel.right, y + h);
-        if (const gui::Font* f = uiFont(size, bold)) gui::DrawableString::draw(t, r, f, c, td::TextAlignment::Center, td::VAlignment::Center);
-        else gui::DrawableString::draw(t, r, kFontTitle, c, td::TextAlignment::Center, td::VAlignment::Center);
-    };
-    text(won ? tr("youWon") : tr("youLost"), panel.top + px(18), px(64), 50, true, won ? td::ColorID::Gold : td::ColorID::Tomato);
-    int me = _game->humanId();
-    long secs = _game->tickCount() * cfg::TICK_MS / 1000;
-    td::String l1, l2, l3, l4;
-    l1.format("%s: %ld:%02ld", tr("gameTime").c_str(), secs / 60, secs % 60);
-    l2.format("%s: %u", tr("seed").c_str(), _game->seed());
-    l3.format("%s: %d (%.1f%%)", tr("tilesOwned").c_str(), _game->nation(me).tiles, 100.0 * _game->landShare(me));
-    int w = _game->winner();
-    if (w >= 0 && w != me) l4.format("%s: %s", tr("winner").c_str(), _game->nation(w).name.c_str());
-    const td::String* lines[] = {&l1, &l2, &l3, &l4};
-    for (int i = 0; i < 4; ++i) text(*lines[i], panel.top + px(96) + i * px(32), px(30), 19, false, td::ColorID::White);
-    gui::Rect b(cx - px(170), panel.bottom - px(70), cx + px(170), panel.bottom - px(18));
-    bool hover = _hoverPt.x >= b.left && _hoverPt.x <= b.right && _hoverPt.y >= b.top && _hoverPt.y <= b.bottom;
-    gui::Shape::drawRect(b, hover ? td::ColorID::Gold : td::ColorID::GoldenRod, hover ? td::ColorID::White : td::ColorID::Black, hover ? 2.5f : 1.0f);
-    if (const gui::Font* f = uiFont(22, true)) gui::DrawableString::draw(tr("backToMenu"), b, f, td::ColorID::Black, td::TextAlignment::Center, td::VAlignment::Center);
-    _buttons.push_back({b, BtnBackToMenu});
+        const double x = panel.left + px(24) + i * (tw + gap), y = panel.top + px(120);
+        _round.fill(gui::Rect(x, y, x + tw, y + px(76)), 10, ui::Field, px(1));
+        textPx(names[i], gui::Rect(x + px(6), y + px(8), x + tw - px(6), y + px(26)), 12, true, ui::Muted, td::TextAlignment::Center);
+        textPx(v[i], gui::Rect(x + px(6), y + px(28), x + tw - px(6), y + px(66)), i == 2 ? 18 : 25, true, ui::Text, td::TextAlignment::Center);
+    }
+    td::String s;
+    s.format("%s: %u", tr("seed").c_str(), _game->seed());
+    textPx(s, gui::Rect(panel.left, panel.top + px(202), panel.right, panel.top + px(222)), 12, false, ui::Muted, td::TextAlignment::Center);
+    button(gui::Rect(cx - px(160), panel.bottom - px(84), cx + px(160), panel.bottom - px(28)), BtnBackToMenu, tr("backToMenu"), true, 20);
 }
 
 // ------------------------------------------------------------------ input
@@ -1873,6 +1997,7 @@ void GameCanvas::handleClick(const gui::Point& p)
                 reDraw();
             }
             else if (id == BtnNameBox) { _nameFocus = true; _caretT0 = now(); reDraw(); }
+            else if (id == BtnLangBA || id == BtnLangEN) { if (onLanguage) onLanguage(id == BtnLangBA ? "BA" : "EN"); }
             else if (id == BtnHowTo) showManual();
             else if (id == BtnCloseManual)
             {

@@ -15,7 +15,7 @@ only the [natID](https://github.com/idzafic) framework (natGUI, plus dataProvide
 - Right-click a nation for a round menu: info, attack or offer an alliance; bots can ask you for an alliance too
 - The window edge blinks red when a nation attacks you
 - Three difficulty levels: Easy, Normal and Hard
-- A leaderboard (SQLite), the interface in Bosnian and English, and a built-in "How to play" manual
+- A leaderboard (SQLite), the interface in English (default) and Bosnian, switched on the start screen, and a built-in "How to play" manual
 
 ## AI
 - A utility-based agent (perceive, decide, act) with a goal tree: Defend > Attack/Expand > Build > Wait

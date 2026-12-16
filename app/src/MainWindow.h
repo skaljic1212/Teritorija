@@ -27,6 +27,7 @@ class MainWindow : public gui::Window
     void showMessage(const td::String& s);
     void handleMenuButton(int id);
     void askSeed();
+    void setLanguage(const char* lang);
     void showBoard();
     void showControls();
     void gameOver();

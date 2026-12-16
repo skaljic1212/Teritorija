@@ -40,7 +40,7 @@
 		<Res id="tilesOwned" tr="Tvoja polja"/>
 		<Res id="winner" tr="Pobjednik"/>
 		<Res id="enterName" tr="Ime za rang listu:"/>
-		<Res id="hudFmt" tr="Vojska %s / %s (u napadu %s) | Zlato %s | Zemlja %.1f%% | Napad %d%% | Sjeme %u | %ld:%02ld | x%d"/>
+		<Res id="hudFmt" tr="Sjeme %u   ·   Esc: meni   ·   S: brzina   ·   Desni klik na naciju: info, napad, savez"/>
 		<Res id="hudPeace" tr=" | Mir još %ld s"/>
 		<Res id="evRevolt" tr="Pobuna: %s gubi regiju R%d (%d polja)"/>
 		<Res id="evPlague" tr="Kuga: %s gubi %d vojnika"/>
@@ -82,11 +82,11 @@
 		<Res id="bbIncome" tr="+%s zlata/s"/>
 		<Res id="cityDesc" tr="+25k limit vojske"/>
 		<Res id="factoryDesc" tr="+%s zlata/s"/>
-		<Res id="placeHint" tr="Klikni na svoje polje (ne uz granicu) da izgradiš.  Desni klik / Esc: odustani"/>
-		<Res id="shopHint" tr="Kupovina: klikni karticu (ili tipke 1 / 2 / 3), pa polje na mapi. Cijena raste sa svakom zgradom. Svaki grad i svaka fabrika daju +1000 zlata/s."/>
+		<Res id="placeHint" tr="Klikni svoje polje na mapi|Uz granicu smije samo štit|Desni klik / Esc: odustani"/>
+		<Res id="shopHint" tr="Klikni karticu ili 1 / 2 / 3,|pa polje na svojoj zemlji|Svaka zgrada diže cijenu"/>
 		<Res id="dbgTribes" tr="Plemena: %d / %d živih, %.1f%% kopna"/>
 		<Res id="shield" tr="Štit"/>
-		<Res id="shieldDesc" tr="2x sporije osvajanje"/>
+		<Res id="shieldDesc" tr="2x jača odbrana"/>
 		<Res id="bbAttack" tr="Napad"/>
 		<Res id="pickSpawn" tr="Izaberi početnu poziciju: klikni na slobodno kopno"/>
 		<Res id="msgBadSpawn" tr="Tu ne može: izaberi slobodno kopno dalje od drugih"/>
@@ -122,11 +122,16 @@
 		<Res id="msgAlly" tr="To je tvoj saveznik: prvo raskini savez (desni klik, pismo)"/>
 		<Res id="msgTribeLetter" tr="Plemena ne sklapaju saveze"/>
 		<Res id="msgAskLater" tr="Nedavno si ih pitao, pokušaj ponovo za par sekundi"/>
+		<Res id="diffEasyD" tr="Spori botovi, vojska im se obnavlja upola sporije"/>
+		<Res id="diffNormalD" tr="Botovi odlučuju brzinom igrača i sporije se obnavljaju"/>
+		<Res id="diffHardD" tr="Brzi botovi s većim limitom vojske od tvog"/>
+		<Res id="boardShort" tr="Rang lista"/>
+		<Res id="goalPill" tr="%.1f%% od %d%%"/>
 		<Res id="howToPlay" tr="Kako igrati"/>
 		<Res id="close" tr="Zatvori"/>
 		<Res id="leaderTitle" tr="NACIJE  %d / %d   ·   plemena %d"/>
 		<Res id="man1T" tr="1. Cilj igre"/>
-		<Res id="man1B" tr="Osvoji 80% kopna Bosne ili ostani posljednja nacija.|Protiv tebe igra 20 AI nacija (gradovi)|i 60 plemena (sivo). Težina mijenja samo vojsku botova."/>
+		<Res id="man1B" tr="Osvoji 80% kopna Bosne ili ostani posljednja nacija.|Protiv tebe igra 20 AI nacija (gradovi)|i 60 plemena (sivo). Težina mijenja vojsku i brzinu botova."/>
 		<Res id="man2T" tr="2. Početak"/>
 		<Res id="man2B" tr="Klikni na mapu da izabereš gdje počinješ.|Nema perioda mira: svi mogu napasti odmah,|zato brzo zauzmi zemlju i plemena oko sebe."/>
 		<Res id="man3T" tr="3. Napad i širenje"/>

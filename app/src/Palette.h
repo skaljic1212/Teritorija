@@ -15,7 +15,7 @@ constexpr float TribeTint = 0.6f;
 constexpr td::ColorID Text = td::ColorID::Black;
 constexpr td::ColorID Danger = td::ColorID::Red;
 
-constexpr td::ColorID Abroad = td::ColorID::DarkSlateGray;     // outside Bosnia: not playable
+constexpr td::ColorID Abroad = td::ColorID::Moss;     // outside Bosnia: not playable
 constexpr int N_NATION_COLORS = 24;
 constexpr td::ColorID NationFill[N_NATION_COLORS] = {
     td::ColorID::DodgerBlue, td::ColorID::Crimson, td::ColorID::LimeGreen, td::ColorID::Orange, td::ColorID::MediumOrchid,

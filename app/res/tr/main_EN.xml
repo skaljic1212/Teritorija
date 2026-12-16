@@ -40,7 +40,7 @@
 		<Res id="tilesOwned" tr="Your tiles"/>
 		<Res id="winner" tr="Winner"/>
 		<Res id="enterName" tr="Name for the leaderboard:"/>
-		<Res id="hudFmt" tr="Troops %s / %s (attacking %s) | Gold %s | Land %.1f%% | Attack %d%% | Seed %u | %ld:%02ld | x%d"/>
+		<Res id="hudFmt" tr="Seed %u   ·   Esc: menu   ·   S: speed   ·   Right click on a nation: info, attack, alliance"/>
 		<Res id="hudPeace" tr=" | Peace for %ld s"/>
 		<Res id="evRevolt" tr="Revolt: %s loses region R%d (%d tiles)"/>
 		<Res id="evPlague" tr="Plague: %s loses %d troops"/>
@@ -82,11 +82,11 @@
 		<Res id="bbIncome" tr="+%s gold/s"/>
 		<Res id="cityDesc" tr="+25k troop cap"/>
 		<Res id="factoryDesc" tr="+%s gold/s"/>
-		<Res id="placeHint" tr="Click your own tile (not on the border) to build.  Right click / Esc: cancel"/>
-		<Res id="shopHint" tr="Shop: click a card (or keys 1 / 2 / 3), then a tile on the map. Each building raises the price. Every city and every factory gives +1000 gold/s."/>
+		<Res id="placeHint" tr="Click your tile on the map|Only shields fit on the border|Right click / Esc: cancel"/>
+		<Res id="shopHint" tr="Click a card or 1 / 2 / 3,|then a tile on your land|Each building raises the price"/>
 		<Res id="dbgTribes" tr="Tribes: %d / %d alive, %.1f%% of land"/>
 		<Res id="shield" tr="Shield"/>
-		<Res id="shieldDesc" tr="2x slower capture"/>
+		<Res id="shieldDesc" tr="2x defense"/>
 		<Res id="bbAttack" tr="Attack"/>
 		<Res id="pickSpawn" tr="Choose your start: click free land"/>
 		<Res id="msgBadSpawn" tr="Not here: pick free land away from others"/>
@@ -122,11 +122,16 @@
 		<Res id="msgAlly" tr="This is your ally: break the alliance first (right click, letter)"/>
 		<Res id="msgTribeLetter" tr="Tribes do not make alliances"/>
 		<Res id="msgAskLater" tr="You asked them recently, try again in a few seconds"/>
+		<Res id="diffEasyD" tr="Slow bots, their troops recover at half speed"/>
+		<Res id="diffNormalD" tr="Bots decide at human speed and recover slower"/>
+		<Res id="diffHardD" tr="Fast bots with a bigger troop limit than yours"/>
+		<Res id="boardShort" tr="Leaderboard"/>
+		<Res id="goalPill" tr="%.1f%% of %d%%"/>
 		<Res id="howToPlay" tr="How to play"/>
 		<Res id="close" tr="Close"/>
 		<Res id="leaderTitle" tr="NATIONS  %d / %d   ·   tribes %d"/>
 		<Res id="man1T" tr="1. Goal"/>
-		<Res id="man1B" tr="Conquer 80% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 60 tribes (gray). Difficulty only changes the bots' troops."/>
+		<Res id="man1B" tr="Conquer 80% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 60 tribes (gray). Difficulty changes the bots' troops and speed."/>
 		<Res id="man2T" tr="2. Start"/>
 		<Res id="man2B" tr="Click the map to choose where you start.|There is no peace period: anyone can attack at once,|so grab the land and tribes around you quickly."/>
 		<Res id="man3T" tr="3. Attack and expand"/>

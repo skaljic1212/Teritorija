@@ -3,6 +3,7 @@
 #include "AppArgs.h"
 #include "LeaderboardView.h"
 #include "TextInputDialog.h"
+#include <gui/Application.h>
 #include <cstdio>
 #include <cmath>
 #include <cstdlib>
@@ -27,6 +28,7 @@ MainWindow::MainWindow()
         c.setDifficulty((cfg::Difficulty)std::clamp(d, 0, 2));
         c.onDifficulty = [this](int v) { getAppProperties()->setValue("difficulty", v); };
     }
+    c.onLanguage = [this](const char* lang) { setLanguage(lang); };
     c.onGameOver = [this]() { gameOver(); };
     c.onMessage = [this](const td::String& s) { showMessage(s); };
     c.setAttackShare(_toolBar.getAttackSlider()->getValue() / 100.0);
@@ -64,8 +66,7 @@ void MainWindow::updateHud()
     const Nation& n = g->nation(me);
     long secs = g->tickCount() * cfg::TICK_MS / 1000;
     td::String hud;
-    hud.format(tr("hudFmt").c_str(), compact(n.troops).c_str(), compact(g->troopCap(me)).c_str(), compact(g->troopsInAttacks(me)).c_str(), compact(n.gold).c_str(),
-               100.0 * g->landShare(me), (int)(c.attackShare() * 100 + 0.5), g->seed(), secs / 60, secs % 60, c.speed());
+    hud.format(tr("hudFmt").c_str(), g->seed());      // the numbers are on the map and in the bottom bar
     if (c.isPaused())
     {
         td::String h;
@@ -112,6 +113,16 @@ void MainWindow::handleMenuButton(int id)
     case GameCanvas::BtnExit: close(); break;
     default: break;
     }
+}
+
+// natID loads the translation when the application starts: keep the choice and start again.
+void MainWindow::setLanguage(const char* lang)
+{
+    if (std::string(getTranslationLang().getExtension().c_str()) == lang) return;
+    auto props = getAppProperties();
+    props->setValue("translation", td::String(lang));
+    props->setValue("playerName", td::String(canvas().playerName().c_str()));   // the typed name stays
+    getApplication()->restart();
 }
 
 void MainWindow::askSeed()

@@ -13,13 +13,15 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include <gui/Image.h>
 #include "Game.h"
+#include "Ui.h"
 
 class GameCanvas : public gui::Canvas
 {
 public:
     enum class Screen { Menu, Playing, Over, Manual };
-    enum MenuButton { BtnNone = 0, BtnNew, BtnSeed, BtnControls, BtnBoard, BtnExit, BtnBackToMenu, BtnHowTo, BtnCloseManual, BtnNameBox, BtnDiffEasy, BtnDiffNormal, BtnDiffHard, BtnResume,
+    enum MenuButton { BtnNone = 0, BtnNew, BtnSeed, BtnControls, BtnBoard, BtnExit, BtnBackToMenu, BtnHowTo, BtnCloseManual, BtnNameBox, BtnDiffEasy, BtnDiffNormal, BtnDiffHard, BtnResume, BtnLangBA, BtnLangEN,
                       BtnAcceptOffer = 300, BtnRefuseOffer = 600,     // + nation id
                       BtnCancelAttack = 1000 };   // BtnCancelAttack + attack id
     static constexpr double TILE_PX = 8.0;      // model units per tile
@@ -27,6 +29,7 @@ public:
     // Callbacks to the main window (set by MainWindow)
     std::function<void()> onUpdate;             // after each timer step: HUD, debug panel
     std::function<void(int)> onMenuButton;      // a button of the start screen was clicked
+    std::function<void(const char*)> onLanguage;    // "BA" / "EN" chosen on the start screen
     std::function<void(int)> onDifficulty;      // difficulty chosen on the start screen (saved by the window)
     std::function<void()> onGameOver;           // game just ended (leaderboard entry)
     std::function<void(const td::String&)> onMessage;   // short status message
@@ -191,7 +194,17 @@ private:
     void startDemo();               // bots play behind the start screen
     void textPx(const td::String& s, const gui::Rect& r, double size, bool bold, td::ColorID c,
                 td::TextAlignment a = td::TextAlignment::Left, td::VAlignment v = td::VAlignment::Center);
-    void panelPx(const gui::Rect& r, td::ColorID accent = td::ColorID::GoldenRod);
+    void panelPx(const gui::Rect& r, td::ColorID accent = ui::Accent);
+    // ---- look (see Ui.h)
+    ui::Round _round;
+    gui::Image _logo{":logo"};
+    std::map<int, double> _hot;     // button id -> how far it is lit up
+    double _diffPos = 1;            // difficulty switch: where the sliding marker is
+    double _menuT0 = now();         // start screen opened (slides in)
+    double hot(const gui::Rect& r, int id);
+    double textW(const td::String& t, double size, bool bold) const;
+    void dialog(const gui::Rect& panel, td::ColorID edge);
+    void button(const gui::Rect& b, int id, const td::String& txt, bool primary, double size);
     bool hovered(const gui::Rect& r) const { return _hoverPt.x >= r.left && _hoverPt.x <= r.right && _hoverPt.y >= r.top && _hoverPt.y <= r.bottom; }
     void drawManual();
     void drawHud();                 // attack list, leaderboard, feed (map overlays)
