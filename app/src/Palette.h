@@ -24,11 +24,19 @@ constexpr td::ColorID NationFill[N_NATION_COLORS] = {
     td::ColorID::Orchid, td::ColorID::SeaGreen, td::ColorID::Firebrick, td::ColorID::DarkViolet, td::ColorID::CadetBlue,
     td::ColorID::Coral, td::ColorID::SpringGreen, td::ColorID::MediumSlateBlue, td::ColorID::Sienna};
 
+// The border line of a nation: a dark shade of its colour, so it is clear where the land ends.
+constexpr td::ColorID NationBorder[N_NATION_COLORS] = {
+    td::ColorID::Navy, td::ColorID::Maroon, td::ColorID::DarkGreen, td::ColorID::SaddleBrown, td::ColorID::Indigo,
+    td::ColorID::Olive, td::ColorID::Berry, td::ColorID::DarkSlateGray, td::ColorID::SaddleBrown, td::ColorID::Teal,
+    td::ColorID::DarkOliveGreen, td::ColorID::DarkRed, td::ColorID::MidnightBlue, td::ColorID::DarkOliveGreen, td::ColorID::SaddleBrown,
+    td::ColorID::Purple, td::ColorID::DarkGreen, td::ColorID::Maroon, td::ColorID::Indigo, td::ColorID::DarkSlateGray,
+    td::ColorID::DarkRed, td::ColorID::DarkGreen, td::ColorID::DarkSlateBlue, td::ColorID::Maroon};
+
 // Tribes (ids from NUM_NATIONS on) are gray: alternating shades so neighbours stay distinguishable.
 constexpr td::ColorID TribeFill[5] = {td::ColorID::Silver, td::ColorID::DarkGray, td::ColorID::LightSlateGray,
                                       td::ColorID::Gray, td::ColorID::SlateGray};
-constexpr td::ColorID TribeBorder[5] = {td::ColorID::Gray, td::ColorID::DimGray, td::ColorID::SlateGray,
-                                        td::ColorID::DimGray, td::ColorID::Gray};
+constexpr td::ColorID TribeBorder[5] = {td::ColorID::DimGray, td::ColorID::DimGray, td::ColorID::DimGray,
+                                        td::ColorID::DimGray, td::ColorID::DimGray};
 
 inline bool isTribe(int nation) { return nation >= cfg::NUM_NATIONS; }
 inline td::ColorID fill(int nation)
@@ -39,9 +47,9 @@ inline td::ColorID fill(int nation)
 inline td::ColorID border(int nation)
 {
     if (nation < 0) return Neutral;
-    return isTribe(nation) ? TribeBorder[(nation - cfg::NUM_NATIONS) % 5] : NationFill[nation % N_NATION_COLORS];
+    return isTribe(nation) ? TribeBorder[(nation - cfg::NUM_NATIONS) % 5] : NationBorder[nation % N_NATION_COLORS];
 }
-// outline drawn on border tiles: nations use their bright colour, tribes a darker gray
-inline td::ColorID outline(int nation) { return isTribe(nation) ? border(nation) : fill(nation); }
+// outline drawn on border tiles
+inline td::ColorID outline(int nation) { return border(nation); }
 inline float tint(int nation) { return isTribe(nation) ? TribeTint : NationTint; }
 }

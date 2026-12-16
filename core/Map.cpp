@@ -18,7 +18,7 @@ Map Map::fromAscii(const std::vector<std::string>& rows)
             if (c == '~')
                 t.terrain = Terrain::Water;
             else if (c >= '0' && c <= '9')
-                t.owner = (std::int8_t)(c - '0');
+                m.setTileOwner(m.idx(x, y), c - '0');
         }
     return m;
 }
@@ -162,4 +162,15 @@ int Map::generate(Rng& rng)
     // Should practically never happen; fall back to an all-land map so the game still works.
     for (Tile& t : _tiles) t = Tile();
     return 0;
+}
+
+void Map::setTileOwner(int i, int nation)
+{
+    _tiles[i].owner = (std::int8_t)nation;
+    if (nation < 0) return;
+    if (nation >= (int)_boxes.size()) _boxes.resize(nation + 1);
+    Box& b = _boxes[nation];
+    const int x = xOf(i), y = yOf(i);
+    b.x0 = std::min(b.x0, x); b.x1 = std::max(b.x1, x);
+    b.y0 = std::min(b.y0, y); b.y1 = std::max(b.y1, y);
 }

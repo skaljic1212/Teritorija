@@ -21,7 +21,7 @@ public:
     : gui::Slider(tr("attackShareTT"))
     {
         setRange(10.0, 100.0);
-        setValue(40.0, false); // default 40 %
+        setValue(25.0, false); // default 25 %
     }
 };
 

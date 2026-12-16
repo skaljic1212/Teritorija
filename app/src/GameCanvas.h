@@ -19,7 +19,8 @@ class GameCanvas : public gui::Canvas
 {
 public:
     enum class Screen { Menu, Playing, Over, Manual };
-    enum MenuButton { BtnNone = 0, BtnNew, BtnSeed, BtnControls, BtnBoard, BtnExit, BtnBackToMenu, BtnHowTo, BtnCloseManual, BtnNameBox, BtnDiffEasy, BtnDiffNormal, BtnDiffHard,
+    enum MenuButton { BtnNone = 0, BtnNew, BtnSeed, BtnControls, BtnBoard, BtnExit, BtnBackToMenu, BtnHowTo, BtnCloseManual, BtnNameBox, BtnDiffEasy, BtnDiffNormal, BtnDiffHard, BtnResume,
+                      BtnAcceptOffer = 300, BtnRefuseOffer = 600,     // + nation id
                       BtnCancelAttack = 1000 };   // BtnCancelAttack + attack id
     static constexpr double TILE_PX = 8.0;      // model units per tile
 
@@ -32,22 +33,21 @@ public:
 
 private:
     // style of a tile in the render cache: 0 water, 1 neutral, 2 + 2*owner + (border ? 1 : 0)
-    struct Run { int x0, x1; int style; };
     struct Flash { int tile; double t0; bool good; };              // conquered / lost tile blink
     struct Floater { gui::Point p; td::String text; td::ColorID color; double t0; int font; };
 public:
-    struct FeedItem { td::String text; td::ColorID color; double t0; };
 private:
 
     gui::Timer _timer;
     std::unique_ptr<Game> _game;
     Screen _screen = Screen::Menu;
     bool _paused = false;
+    bool _escMenu = false;          // Esc in a game: pause menu (resume / main menu)
     int _speed = 1;                 // ticks per timer step: 1, 2, 4
     bool _debug = false;            // F1 overlay
     bool _regions = false;          // F2 region grid + costs
     int _debugBot = 1;              // F3 cycles; bot whose region costs are shown
-    double _attackShare = 0.40;
+    double _attackShare = 0.25;
     int _hoverTile = -1;
     Building _placing = Building::None;   // shop: building chosen in the BuildBar, waiting for a tile
     std::vector<std::pair<gui::Rect, int>> _buttons;  // clickable boxes of menu / overlay
@@ -57,16 +57,24 @@ private:
     bool _pressed = false, _dragging = false;
     gui::Point _pressFrame, _pressOrigin, _pressModel;       // until the user zooms, the map is fitted to the window
 
-    // render cache: one vector of runs per row, rebuilt only for rows whose colours changed
+    // render cache: one prepared shape (path of many rectangles) per tile style, rebuilt only when
+    // the tiles of that style change -> a frame fills ~150 paths instead of ~20 000 rectangles
+    static constexpr float FRAME_S = 1.0f / 60.0f;      // timer period; game ticks stay at TICK_MS
+    struct StyleShape { gui::Shape shape; bool used = false; gui::Rect box; };
+    std::vector<std::unique_ptr<StyleShape>> _shapes;   // index = style + 2
+    std::vector<char> _dirty;           // styles whose shape must be rebuilt
     std::vector<int> _tileStyle;
-    std::vector<int> _prevOwner;        // to detect conquered tiles (flash effect)
+    std::vector<int> _prevOwner;        // owner SHOWN on screen (follows the game within one tick)
+    std::vector<int> _reveal;           // tiles conquered in the last tick, shown gradually until the next
+    size_t _revealed = 0;
+    double _lastStep = 0, _acc = 0, _lastUpdate = 0;    // frame clock, time since the last tick, last HUD update
     std::vector<Flash> _flashes;
     std::vector<Floater> _floaters;     // rising "+300" texts
-    std::deque<FeedItem> _feed;         // message feed (shown in the side panel)
     std::map<int, int> _goldShown;      // attack id -> gold already shown as floater
     size_t _noticesSeen = 0;
     std::map<int, int> _frontTile;      // attack id -> tile in the middle of its front (troop label)
-    static constexpr int N_FONTS = 8;
+    static constexpr int N_FONTS = 10;     // the two largest only for troop numbers
+    static constexpr int N_NAME_FONTS = 8;
     gui::Font _fonts[N_FONTS];          // label fonts, model units -> they scale with zoom
     bool _fontsOk = false;
     // UI fonts in a size ladder: overlays (menu, game over) pick the font whose model size gives a
@@ -90,10 +98,10 @@ private:
     Screen _beforeManual = Screen::Menu;
     bool _pausedBeforeManual = false;
     std::vector<gui::Rect> _overlayRects;   // HUD panels on the map: clicks there do not attack
-    std::vector<std::vector<Run>> _rows;
-    std::vector<gui::Point> _centroid;  // per nation, model coordinates
+    std::vector<gui::Point> _centroid;  // per nation, model coordinates (glides to the target)
+    std::vector<gui::Point> _centroidTarget;
     double _frameMs = 0;            // smoothed onDraw time
-    int _rowsRebuilt = 0;           // rows rebuilt in the last refresh
+    int _rowsRebuilt = 0;           // style shapes rebuilt in the last refresh
 
     // shapes prepared once (natID rule: create outside onDraw)
     gui::Shape _star;               // city (house icon)
@@ -104,17 +112,35 @@ private:
     gui::DrawableString _strTitle;
     gui::DrawableString _strPaused;
 
-    void refreshRows(bool force);
+    void refreshRows(bool force);   // show the current state at once
+    // zoom onto the chosen start position (map coordinates, _zoomT0 = 0: not running)
+    static constexpr double START_VIEW = 0.03;  // the start area takes this share of the window width
+    static constexpr double ZOOM_S = 0.8;       // duration in seconds
+    gui::Point _zoomFrom, _zoomTo;
+    double _zoomS0 = 1, _zoomS1 = 1, _zoomT0 = 0;
+    void zoomToStart();
+    void stepZoom();
+    void collectChanges();          // after a tick: which tiles changed owner
+    void revealChanges(double fraction);    // show this share of them (0..1)
+    void restyle(int tile);
+    void rebuildShapes();
+    void computeCentroids(bool snap);
     int styleOf(int tile) const;
     gui::Point tileCenter(int tile) const;
     static double now();
     void addFloater(int tile, const td::String& s, td::ColorID c, int font = 3);
-    void addFeed(const td::String& s, td::ColorID c);
     void processEffects();          // notices -> feed + floaters, attack gold -> floaters
     void drawEffects();
     void drawUnderAttack(const gui::Rect& rect);
     void updateFrontTiles();
     void drawFrontLabels();
+    gui::Point expansionPoint() const;
+    std::map<int, gui::Point> _frontPos;    // attack id -> where its label is now
+    // new attack on me: the window edge blinks red twice
+    static constexpr double ALERT_S = 1.2;
+    double _alertT0 = -100;
+    int _alertSeen = 0;             // newest attack on me that was already shown
+    void drawAlert();
     const gui::Font* font(int i) const { return _fontsOk ? &_fonts[std::clamp(i, 0, N_FONTS - 1)] : nullptr; }
     int tileAt(const gui::Point& modelPt) const;
     gui::Rect tileRect(int tile) const;
@@ -130,11 +156,35 @@ private:
     void drawSpawnChoice();
     void drawMenu();
     void drawOverOverlay();
+    void drawEscMenu();
+    // round menu of a nation (right click): info on top, attack left and right, letter (alliance) at the bottom
+    static constexpr double RING_R = 66, RING_IN = 0.36;    // radius in screen pixels, hole
+    enum RingPart { RingNone = -1, RingInfo = 0, RingAttackR = 1, RingLetter = 2, RingAttackL = 3, RingClose = 4 };
+    gui::Shape _wedge[4], _swordR, _swordL;
+    int _ringNation = -1;           // -1 = closed
+    gui::Point _ringPt;             // clicked point in map space: the menu stays on the nation when the map moves
+    bool _ringInfo = false;         // info card open
+    double _ringT0 = 0;
+    void openRing(int nation, const gui::Point& mapPt);
+    void closeRing() { _ringNation = -1; }
+    gui::Point ringCenter() const;  // model space, kept inside the window
+    int ringHit(const gui::Point& p) const;
+    void ringAction(int part);
+    void drawRing();
+    void attackTile(int tile);      // left click on foreign land / sword
+    // letters and alliances above the attack list
+    struct DipMsg { td::String text; td::ColorID color; double t0; };
+    std::vector<DipMsg> _dipMsgs;   // answers, shown for a few seconds
+    void addDipMsg(const char* trId, int nation, td::ColorID c);
+    void drawDiplomacy(double bottom);
+    void setEscMenu(bool open);     // opening pauses the game, closing resumes it
     void addButton(const gui::Rect& r, int id, const td::String& txt);
     const gui::Font* uiFont(double screenPx, bool bold) const;
     // icon radius: grows with zoom like the map, but stays between 7 and 16 screen pixels
     // (x mul for the capital) so buildings are visible when zoomed out and not huge when zoomed in
-    double iconR(double tileMul, double mul = 1.0) const { return std::clamp(TILE_PX * tileMul, px(5 * mul), px(11 * mul)); }
+    // radius of a building badge: grows with the zoom, but is at least 6 (whole map on screen) and at most 18 screen pixels
+    double badgeR(bool capital) const { return std::clamp(TILE_PX * 1.3, px(6), px(18)) * (capital ? 1.2 : 1.0); }
+    std::vector<gui::Point> _badgePts;      // badges drawn in this frame (labels keep clear of them)
     // round badge with a building icon in the owner's colour; level > 1 shows the stack count above it
     void drawBuildingBadge(const gui::Point& c, Building b, int owner, int level, bool capital, bool pending);
     double px(double screenPx) const { return screenPx / (getScale() > 0 ? getScale() : 1.0); }   // screen px -> model
@@ -202,5 +252,4 @@ public:
     double frameMs() const { return _frameMs; }
     int rowsRebuilt() const { return _rowsRebuilt; }
     td::String eventText() const;
-    const std::deque<FeedItem>& feed() const { return _feed; }   // last random event, empty after EVENT_SHOW_MS
 };

@@ -17,7 +17,7 @@ struct Personality
     double neutralValueMul = 1.0;   // multiplies V_NEUTRAL_TILE
     double factoryValueMul = 1.0;   // multiplies V_FACTORY
     double buildCityWeight = 0.5;   // P(build City) vs Factory when building
-    double mcRunsMul = 1.0;         // difficulty: share of the Monte Carlo runs
+    double mcRunsMul = 1.0;         // multiplier of cfg::MC_RUNS
 
     static Personality make(PersonalityType t)
     {
@@ -27,23 +27,28 @@ struct Personality
         {
         case PersonalityType::Aggressive:
             p.name = "aggressive";
-            p.riskPenalty = 0.05; p.lossWeight = 0.20; p.temperature = 1.0;
-            p.defendThreshold = 0.30; p.attackReady = 0.50;
+            p.riskPenalty = 0.05; p.lossWeight = 0.28; p.temperature = 0.6;
+            p.defendThreshold = 0.22; p.attackReady = 0.50;
             p.cityValueMul = 1.5; p.buildCityWeight = 0.8;
             break;
         case PersonalityType::Economic:
             p.name = "economic";
-            p.riskPenalty = 0.10; p.lossWeight = 0.22; p.temperature = 0.6;
-            p.defendThreshold = 0.30; p.attackReady = 0.60;
+            p.riskPenalty = 0.10; p.lossWeight = 0.29; p.temperature = 0.5;
+            p.defendThreshold = 0.22; p.attackReady = 0.50;
             p.neutralValueMul = 1.6; p.factoryValueMul = 1.5; p.buildCityWeight = 0.5;
             break;
         case PersonalityType::Cautious:
             p.name = "cautious";
             p.riskPenalty = 0.35; p.lossWeight = 0.30; p.temperature = 0.3;
-            p.defendThreshold = 0.20; p.attackReady = 0.65;
+            p.defendThreshold = 0.20; p.attackReady = 0.50;
             p.buildCityWeight = 0.6;
             break;
         }
+        // every bot plays with the sharp settings that used to be "Hard": little randomness in the
+        // softmax, less fear of risk, more simulations (attackReady: growth is best near 42 % of the cap)
+        p.temperature *= 0.4;
+        p.riskPenalty *= 0.5;
+        p.mcRunsMul = 1.5;
         return p;
     }
 };

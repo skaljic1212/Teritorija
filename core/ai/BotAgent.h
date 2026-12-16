@@ -42,24 +42,35 @@ struct BotDebug
     std::vector<double> regionCost;     // A* entry cost per region (for the F2 overlay)
 };
 
+// Who owns what in every region. Built once per tick and shared by all bots that think in it
+// (land changes hands only after the bots have decided).
+struct MapScan
+{
+    int owners = 0;                     // number of nation ids
+    std::vector<int> count;             // [region * (owners + 1) + owner + 1]: land tiles, owner -1 = neutral
+    std::vector<std::vector<int>> buildings;    // building tiles per region
+    void build(const Game& g);
+};
+
 // Snapshot of the game from one bot's point of view (spec 5.1). Perfect information.
 struct BotView
 {
     struct RegionInfo
     {
-        int mine = 0;
         int neutral = 0;
-        std::vector<int> enemy;         // tiles per nation id (0 for me)
-        std::vector<int> buildings;     // building tiles not owned by me
+        const int* tiles = nullptr;     // land tiles per nation id (shared MapScan; includes mine)
+        const std::vector<int>* buildings = nullptr;    // all building tiles (shared MapScan)
         bool startRegion = false;       // contains one of my border tiles
     };
     int me = -1;
     double troops = 0, cap = 0, myD = 0;
     int gold = 0;
     std::vector<double> nationD;        // troops per tile, per nation
+    std::vector<double> nationCapD;     // troop cap per tile, per nation
     std::vector<double> nationGrowth;   // troops per tile per tick (0 at cap), per nation
     std::vector<RegionInfo> regions;
     std::vector<int> borderTiles;       // my tiles that touch non-own land
+    std::vector<int> frontTiles;        // foreign / neutral land tiles that touch my land
     std::vector<int> frontWith;         // [owner + 1]: tiles of that owner (or neutral) touching me = front length
     std::vector<int> startRegions;      // regions that contain my border tiles
     std::vector<double> enterCost;      // A* edge cost into each region
@@ -73,6 +84,10 @@ class BotAgent
     Personality _p;
     int _mcRuns;                        // adapted to stay inside DECISION_BUDGET_MS
     long _work = 0;                     // simulated battle steps in the current decision
+    long _nextThink = 0;                // human-like: decides about once a second, not every tick
+    long _buyAt = -1;                   // has the gold, orders the building at this tick (-1 = not enough gold)
+    long _shieldAt = -1;                // same for a shield
+    bool hesitate(Game& g, long& at, double mul) const;
     long _defensiveUntil = -1;          // while > tick, attack shares are capped
     BotDebug _dbg;
 
@@ -95,13 +110,18 @@ class BotAgent
     bool decideShield(Game& g, const BotView& v);
     void collectCandidates(const Game& g, const BotView& v, std::vector<Candidate>& out) const;
     void evaluate(const Game& g, const BotView& v, Candidate& c, Rng& mcRng);
-    int legTargetOwner(const Game& g, int focusTile) const;
+    int legTargetOwner(const Game& g, const BotView& v, int focusTile) const;
     double targetMul(const Game& g, int owner) const;   // difficulty + no dogpiling
 
 public:
     BotAgent(int id, const Personality& p);
+    // Utility of an alliance with `other` for this bot: strong partner and danger from others raise it,
+    // a leader, a nation with many allies or one that breaks its word lower it.
+    double allianceScore(const Game& g, int other) const;
     void think(Game& g);                // perceive -> decide -> act (one action at most)
     const BotDebug& debug() const { return _dbg; }
     const Personality& personality() const { return _p; }
     int id() const { return _id; }
+    bool wakesUp(long tick) const { return tick >= _nextThink; }
+    void sleepUntil(long tick) { _nextThink = tick; }
 };

@@ -1,6 +1,7 @@
 #include "Game.h"
 #include "GameConfig.h"
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -49,6 +50,10 @@ void Game::reset(std::uint32_t seed)
     _notices.clear();
     _shieldTiles.clear();
     _pending.clear();
+    _alliances.clear();
+    _offers.clear();
+    _askAgain.assign(_numNations + _numTribes, 0);
+    _botAskAgain.assign(_numNations + _numTribes, 0);
     _tick = 0;
     _nextAttackId = 1;
     _state = State::Running;
@@ -65,7 +70,7 @@ void Game::reset(std::uint32_t seed)
         if (i == _humanId) n.name = "You";
         else n.name = kCities[(_humanId >= 0 && i > _humanId) ? i - 1 : i];
         n.isHuman = (i == _humanId);
-        n.troops = cfg::START_TROOPS;
+        n.troops = baseCap(i) * cfg::START_SHARE;
         n.gold = cfg::START_GOLD;
         if (!n.isHuman)
         {
@@ -74,11 +79,6 @@ void Game::reset(std::uint32_t seed)
             // seeds every personality plays from every slot (fair statistics in test 6).
             int k = (botIndex + (_humanId < 0 ? (int)(seed % 3) : 0)) % 3;
             Personality p = Personality::make((PersonalityType)k);
-            const cfg::DifficultyParams& d = cfg::DIFFICULTY[(int)_difficulty];
-            p.attackReady = std::clamp(p.attackReady + d.attackReadyAdd, 0.2, 0.9);
-            p.temperature *= d.temperatureMul;
-            p.riskPenalty *= d.riskMul;
-            p.mcRunsMul = d.mcRunsMul;
             _bots[i] = std::make_unique<BotAgent>(i, p);
             ++botIndex;
         }
@@ -97,8 +97,9 @@ void Game::reset(std::uint32_t seed)
 
 // ------------------------------------------------------------------ setup
 
-int Game::pickSpawn(const std::vector<int>& spawns, double minDist)
+int Game::pickSpawn(const std::vector<int>& spawns, double minDist, int r2)
 {
+    const double wanted = minDist;
     for (;;)
     {
         for (int attempt = 0; attempt < 2000; ++attempt)
@@ -111,7 +112,8 @@ int Game::pickSpawn(const std::vector<int>& spawns, double minDist)
                 double dx = _map.xOf(t) - _map.xOf(s), dy = _map.yOf(t) - _map.yOf(s);
                 if (std::sqrt(dx * dx + dy * dy) < minDist) { farEnough = false; break; }
             }
-            if (farEnough) return t;
+            // a full circle of free land; given up only when the map is too crowded for it
+            if (farEnough && (minDist < 0.5 * wanted || circleFree(t, r2))) return t;
         }
         minDist *= 0.9;     // map too crowded: relax rather than hang
     }
@@ -139,7 +141,8 @@ void Game::placeNations()
             for (const Nation& b : _nations)
                 if (!b.isTribe) taken.push_back(b.name);
         }
-        int spawn = pickSpawn(spawns, n.isTribe ? cfg::TRIBE_SPAWN_MIN_DIST : cfg::SPAWN_MIN_DIST);
+        int spawn = pickSpawn(spawns, n.isTribe ? cfg::TRIBE_SPAWN_MIN_DIST : cfg::SPAWN_MIN_DIST,
+                              n.isTribe ? cfg::TRIBE_START_R2 : cfg::START_R2);
         spawns.push_back(spawn);
         if (n.isTribe && _bosnia)       // tribe = the municipality it starts in
         {
@@ -156,27 +159,59 @@ void Game::placeNations()
     }
 }
 
-// Randomised BFS: repeatedly take a random tile from the frontier instead of the oldest one,
-// which gives an irregular, blob-like start territory.
+// Best-first search by distance from the spawn: always takes the nearest free tile, so the area is a
+// circle; at water or a border it keeps its size by growing on the other sides. The distance is
+// divided by a wobble that depends on the angle, which gives the edge its hand-drawn look. The wobble
+// comes from (seed, nation) only, so the preview under the mouse keeps its shape while it moves.
+std::vector<int> Game::startArea(int nation, int spawn, int tiles) const
+{
+    Rng shape(seed() * 2654435761u + (std::uint32_t)nation * 7919u);     // own generator: the game's dice are not touched
+    const double TWO_PI = 6.283185307179586;
+    const double p2 = shape.uniform(0.0, TWO_PI), p3 = shape.uniform(0.0, TWO_PI);
+    std::vector<int> out;
+    const int x0 = _map.xOf(spawn), y0 = _map.yOf(spawn);
+    auto dist = [&](int t)
+    {
+        const double dx = _map.xOf(t) - x0, dy = _map.yOf(t) - y0, a = std::atan2(dy, dx);
+        return std::sqrt(dx * dx + dy * dy) / (1.0 + cfg::START_WOBBLE_2 * std::sin(2 * a + p2) + cfg::START_WOBBLE_3 * std::sin(3 * a + p3));
+    };
+    std::set<std::pair<double, int>> open;      // (distance, tile): ordered and without duplicates
+    std::set<int> seen{spawn};
+    open.insert({0.0, spawn});
+    while ((int)out.size() < tiles && !open.empty())
+    {
+        const int t = open.begin()->second;
+        open.erase(open.begin());
+        if (!_map.isLand(t) || _map.owner(t) >= 0) continue;
+        out.push_back(t);
+        int nb[4];
+        const int c = _map.neighbors(t, nb);
+        for (int j = 0; j < c; ++j)
+            if (seen.insert(nb[j]).second) open.insert({dist(nb[j]), nb[j]});
+    }
+    return out;
+}
+
+bool Game::circleFree(int tile, int r2) const
+{
+    const int x0 = _map.xOf(tile), y0 = _map.yOf(tile);
+    for (int dy = -r2; dy <= r2; ++dy)
+    {
+        if (dy * dy > r2) continue;
+        for (int dx = -r2; dx <= r2; ++dx)
+        {
+            if (dx * dx + dy * dy > r2) continue;
+            if (!_map.inBounds(x0 + dx, y0 + dy)) return false;
+            const int i = _map.idx(x0 + dx, y0 + dy);
+            if (!_map.isLand(i) || _map.owner(i) >= 0) return false;
+        }
+    }
+    return true;
+}
+
 void Game::growBlob(int nation, int spawn, int tiles)
 {
-    std::vector<int> frontier{spawn};
-    int claimed = 0;
-    while (claimed < tiles && !frontier.empty())
-    {
-        int k = _rng.uniformInt(0, (int)frontier.size() - 1);
-        int t = frontier[k];
-        frontier[k] = frontier.back();
-        frontier.pop_back();
-        if (!_map.isLand(t) || _map.owner(t) >= 0) continue;
-        setOwner(t, nation);
-        ++claimed;
-        int nb[4];
-        int c = _map.neighbors(t, nb);
-        for (int j = 0; j < c; ++j)
-            if (_map.isLand(nb[j]) && _map.owner(nb[j]) < 0)
-                frontier.push_back(nb[j]);
-    }
+    for (int t : startArea(nation, spawn, tiles)) setOwner(t, nation);
 }
 
 // ------------------------------------------------------------------ ownership
@@ -195,7 +230,7 @@ void Game::setOwner(int tile, int newOwner)
         if (t.building == Building::Shield) o.shields--;
         if (o.capitalTile == tile) o.capitalTile = -1;   // capital lost (the city itself stays)
     }
-    t.owner = (std::int8_t)newOwner;
+    _map.setTileOwner(tile, newOwner);
     if (newOwner >= 0)
     {
         Nation& n = _nations[newOwner];
@@ -215,14 +250,16 @@ void Game::tick()
     ++_tick;
     stepEconomy();
     stepBuilds();
-    if (_botsEnabled)   // staggered: at most one bot (per 5 nations) thinks in a tick
+    stepDiplomacy();
+    if (_botsEnabled) _scan.build(*this);
+    if (_botsEnabled)   // every bot at its own, slightly irregular moments
         for (auto& b : _bots)
         {
             if (!b) continue;
-            // the autopilot of the player's nation always thinks at the normal rate
-            const int every = b->id() == _humanId ? cfg::BOT_THINK_INTERVAL : cfg::DIFFICULTY[(int)_difficulty].thinkInterval;
-            if (_nations[b->id()].alive && _tick % every == b->id() % every)
-                b->think(*this);
+            if (!_nations[b->id()].alive || !b->wakesUp(_tick)) continue;
+            b->think(*this);
+            const int every = cfg::BOT_THINK_INTERVAL[(int)_difficulty];
+            b->sleepUntil(_tick + _rng.uniformInt(every * 7 / 10, every * 13 / 10));
         }
     stepTribes();
     stepAttacks();
@@ -234,20 +271,154 @@ void Game::tick()
     _lastTickUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
 }
 
-// Tribes follow one fixed rule, the same every time (no search, no randomness):
-// every TRIBE_THINK_INTERVAL ticks, if troops >= TRIBE_EXPAND_READY of the cap and the tribe is
-// smaller than TRIBE_MAX_TILES, send TRIBE_EXPAND_SHARE of its troops into neutral land.
+// Tribes follow one fixed rule (no search): spread into neutral land until none is left next to them.
+// While a tribe has more than TRIBE_EXPAND_READY of its start troops it sends TRIBE_EXPAND_SHARE of them
+// every TRIBE_THINK_INTERVAL ticks; after that it keeps spreading slowly without paying, so that the
+// map always fills up and the tribe still has some troops to defend itself.
 void Game::stepTribes()
 {
     for (int id = _numNations; id < _numNations + _numTribes; ++id)
     {
         const Nation& n = _nations[id];
-        if (!n.alive || (_tick + id) % cfg::TRIBE_THINK_INTERVAL != 0) continue;
-        if (n.tiles >= cfg::TRIBE_MAX_TILES || n.troops < cfg::DIFFICULTY[(int)_difficulty].tribeReady * troopCap(id)) continue;
+        if (!n.alive) continue;
+        const bool pays = n.troops >= cfg::TRIBE_EXPAND_READY * troopCap(id);
+        if ((_tick + id) % (pays ? cfg::TRIBE_THINK_INTERVAL : cfg::TRIBE_SPREAD_INTERVAL) != 0) continue;
         battle::frontier(_map, id, -1, _frontScratch);
         if (_frontScratch.empty()) continue;
-        int focus = _frontScratch.front();
-        issueAttack(id, focus, cfg::DIFFICULTY[(int)_difficulty].tribeShare, -1);
+        if (pays)
+        {
+            issueAttack(id, _frontScratch.front(), cfg::TRIBE_EXPAND_SHARE, -1);
+            continue;
+        }
+        // tiles with more own neighbours go first, so the area stays round
+        for (int tile : _frontScratch)
+        {
+            int nb[4], cnt = _map.neighbors(tile, nb), own = 0;
+            for (int j = 0; j < cnt; ++j) own += _map.owner(nb[j]) == id;
+            if (_rng.uniform() < cfg::TRIBE_SPREAD_SHARE * own) setOwner(tile, id);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ alliances
+
+bool Game::allied(int a, int b) const { return allianceTicksLeft(a, b) > 0; }
+
+long Game::allianceTicksLeft(int a, int b) const
+{
+    for (const Alliance& x : _alliances)
+        if ((x.a == a && x.b == b) || (x.a == b && x.b == a)) return std::max(0L, x.until - _tick);
+    return 0;
+}
+
+int Game::allies(int nation) const
+{
+    int c = 0;
+    for (const Alliance& x : _alliances) c += x.a == nation || x.b == nation;
+    return c;
+}
+
+void Game::makeAlliance(int a, int b)
+{
+    _alliances.push_back({a, b, _tick + cfg::ALLIANCE_TICKS});
+    _offers.erase(std::remove_if(_offers.begin(), _offers.end(), [a, b](const Offer& o)
+                                 { return (o.from == a && o.to == b) || (o.from == b && o.to == a); }), _offers.end());
+    // the fighting between the two stops, the troops go home
+    std::vector<int> ids;
+    for (const Attack& x : _attacks)
+        if (x.active && ((x.attacker == a && x.target == b) || (x.attacker == b && x.target == a))) ids.push_back(x.id);
+    for (int id : ids) cancelAttack(id);
+    _notices.push_back({Notice::Type::AllianceMade, a, b, 0, -1, _tick});
+}
+
+Game::OfferResult Game::offerAlliance(int from, int to)
+{
+    const int N = (int)_nations.size();
+    if (_state != State::Running || _awaitingSpawn || from < 0 || to < 0 || from >= N || to >= N || from == to) return OfferResult::NotPossible;
+    if (!_nations[from].alive || !_nations[to].alive || _nations[from].isTribe || _nations[to].isTribe) return OfferResult::NotPossible;
+    if (allied(from, to)) return OfferResult::AlreadyAllied;
+    for (const Offer& o : _offers)
+    {
+        if (o.from == from && o.to == to) return OfferResult::Waiting;
+        if (o.from == to && o.to == from) { makeAlliance(from, to); return OfferResult::Made; }     // both want it
+    }
+    if (from == _humanId)
+    {
+        if (_tick < _askAgain[to]) return OfferResult::TooSoon;
+        _askAgain[to] = _tick + cfg::OFFER_AGAIN_TICKS;
+    }
+    _offers.push_back({from, to, _tick + cfg::OFFER_TICKS, _tick + _rng.uniformInt(cfg::OFFER_ANSWER_MIN, cfg::OFFER_ANSWER_MAX)});
+    return OfferResult::Sent;
+}
+
+bool Game::answerOffer(int from, int to, bool accept)
+{
+    for (size_t i = 0; i < _offers.size(); ++i)
+    {
+        if (_offers[i].from != from || _offers[i].to != to) continue;
+        _offers.erase(_offers.begin() + i);
+        if (accept) makeAlliance(from, to);
+        else _notices.push_back({Notice::Type::AllianceRefused, to, from, 0, -1, _tick});
+        return true;
+    }
+    return false;
+}
+
+void Game::breakAlliance(int by, int other)
+{
+    for (size_t i = 0; i < _alliances.size(); ++i)
+    {
+        const Alliance x = _alliances[i];
+        if (!((x.a == by && x.b == other) || (x.a == other && x.b == by))) continue;
+        _alliances.erase(_alliances.begin() + i);
+        _nations[by].betrayals++;           // the others remember it
+        _notices.push_back({Notice::Type::AllianceBroken, by, other, 0, -1, _tick});
+        return;
+    }
+}
+
+// Ends old alliances and requests, lets the bots answer the player and ask for an alliance themselves.
+void Game::stepDiplomacy()
+{
+    if (_humanId < 0) return;               // bots-only games have no alliances
+    for (size_t i = 0; i < _alliances.size();)
+    {
+        const Alliance x = _alliances[i];
+        const bool bothAlive = _nations[x.a].alive && _nations[x.b].alive;
+        if (bothAlive && x.until > _tick) { ++i; continue; }
+        _alliances.erase(_alliances.begin() + i);
+        if (bothAlive) _notices.push_back({Notice::Type::AllianceEnded, x.a, x.b, 0, -1, _tick});
+    }
+    _offers.erase(std::remove_if(_offers.begin(), _offers.end(), [this](const Offer& o)
+                                 { return o.expires <= _tick || !_nations[o.from].alive || !_nations[o.to].alive; }), _offers.end());
+    if (!_botsEnabled) return;
+
+    const std::vector<Offer> waiting = _offers;
+    for (const Offer& o : waiting)
+        if (o.to != _humanId && _bots[o.to] && o.answerAt <= _tick)
+        {
+            const double p = 1.0 / (1.0 + std::exp(-(_bots[o.to]->allianceScore(*this, o.from) - cfg::ALLY_YES) / cfg::ALLY_SOFT));
+            answerOffer(o.from, o.to, _rng.chance(p));
+        }
+
+    if (_bots[_humanId] || !_nations[_humanId].alive || _tick < cfg::BOT_OFFER_START) return;    // autopilot: nobody reads letters
+    for (int id = 0; id < _numNations; ++id)
+    {
+        if (id == _humanId || !_nations[id].alive || (_tick + id * 5) % cfg::BOT_OFFER_INTERVAL != 0) continue;
+        if (_tick < _botAskAgain[id] || allied(id, _humanId)) continue;
+        int open = 0;
+        bool between = false;
+        for (const Offer& o : _offers)
+        {
+            open += o.to == _humanId;
+            between = between || o.from == id || o.to == id;
+        }
+        if (between || open >= cfg::BOT_OFFERS_MAX) continue;
+        battle::frontier(_map, id, _humanId, _frontScratch);
+        if (_frontScratch.empty()) continue;        // only neighbours ask
+        if (_bots[id]->allianceScore(*this, _humanId) < cfg::ALLY_YES || !_rng.chance(cfg::BOT_OFFER_CHANCE)) continue;
+        _botAskAgain[id] = _tick + cfg::BOT_OFFER_AGAIN_TICKS;
+        offerAlliance(id, _humanId);
     }
 }
 
@@ -256,17 +427,8 @@ void Game::stepEconomy()
     for (Nation& n : _nations)
     {
         if (!n.alive) continue;
-        double cap = troopCap(n.id);
-        if (n.troops < cap)
-        {
-            double growth = cfg::BASE_GROWTH + cfg::TILE_GROWTH * n.tiles + cfg::CITY_GROWTH * n.cities;
-            if (!n.isHuman && !n.isTribe) growth *= cfg::DIFFICULTY[(int)_difficulty].growthMul;   // difficulty
-            n.troops = std::min(cap, n.troops + growth);
-        }
-        n.goldFrac += double(cfg::GOLD_PER_TILE * n.tiles) / cfg::GOLD_TILE_DIVISOR + cfg::FACTORY_GOLD * n.factories;
-        int whole = (int)n.goldFrac;
-        n.gold += whole;
-        n.goldFrac -= whole;
+        n.troops = std::max(0.0, n.troops + growthPerTick(n.id));
+        n.gold = std::min(cfg::GOLD_MAX, n.gold + goldPerTick(n.id));
     }
 }
 
@@ -371,6 +533,8 @@ void Game::advanceAttack(Attack& a)
         def.troops = std::max(0.0, def.troops - r.defenderLoss);
         if (r.taken)
         {
+            // the troops standing on the tile are lost with it (else the same army would get denser on less land)
+            def.troops = std::max(0.0, def.troops - D);
             if (tile == def.capitalTile)
             {
                 int loot = (int)(def.gold * cfg::CAPITAL_GOLD_LOOT);
@@ -382,11 +546,8 @@ void Game::advanceAttack(Attack& a)
             setOwner(tile, a.attacker);
             a.tilesTaken++;
             a.lastTile = tile;
-            if (def.isTribe)        // every conquered tribe tile pays
-            {
-                _nations[a.attacker].gold += cfg::TRIBE_TILE_GOLD;
-                a.goldGained += cfg::TRIBE_TILE_GOLD;
-            }
+            _nations[a.attacker].gold += cfg::ENEMY_TILE_GOLD;      // every tile taken from an enemy pays
+            a.goldGained += cfg::ENEMY_TILE_GOLD;
             if (def.tiles == 0)     // last tile taken: the winner takes ALL its gold
             {
                 int loot = def.gold;
@@ -453,6 +614,7 @@ int Game::issueAttack(int attacker, int focusTile, double share, int targetOwner
     int target = (targetOwner == -2) ? _map.owner(focusTile) : targetOwner;
     if (target == attacker || target < -1 || target >= (int)_nations.size()) return -1;
     if (target >= 0 && !_nations[target].alive) return -1;
+    if (target >= 0 && allied(attacker, target)) return -1;     // break the alliance first
     if (_nations[attacker].isTribe && target >= 0) return -1;   // tribes never attack anyone
     // peace period: neutral land and tribes only
     if (target >= 0 && !_nations[target].isTribe && _tick < cfg::PEACE_TICKS) return -1;
@@ -684,10 +846,17 @@ int Game::buildCost(int nation, Building b) const
     int owned = b == Building::City ? n.cities : b == Building::Factory ? n.factories : n.shields;
     for (const PendingBuild& p : _pending)      // buildings under construction count too
         owned += p.nation == nation && p.b == b;
-    if (b == Building::Shield)                  // own ladder: 400, 600, 800, 1000 (max)
+    if (b == Building::Shield)                  // own ladder: 50k, 100k, 150k, 200k, 250k (max)
         return std::min(cfg::SHIELD_COST_MAX, cfg::SHIELD_COST + cfg::SHIELD_COST_STEP * owned);
-    int base = b == Building::City ? cfg::CITY_COST : cfg::FACTORY_COST;
-    return std::min(cfg::BUILD_COST_MAX, (int)(base * (1.0 + cfg::BUILD_COST_GROWTH * owned)));
+    if (b == Building::City && n.capitalTile >= 0) --owned;     // the capital was free
+    return cfg::BUILD_COSTS[std::clamp(owned, 0, cfg::BUILD_COST_STEPS - 1)];
+}
+
+int Game::goldPerTick(int nation) const
+{
+    const Nation& n = _nations[nation];
+    const long long g = cfg::BASE_INCOME + (long long)cfg::FACTORY_INCOME * n.factories + (long long)cfg::CITY_INCOME * cityLevels(nation);
+    return (int)std::min<long long>(g, cfg::GOLD_MAX);
 }
 
 double Game::landShare(int nation) const
@@ -695,9 +864,32 @@ double Game::landShare(int nation) const
     return _landTiles ? double(_nations[nation].tiles) / _landTiles : 0.0;
 }
 
+int Game::cityLevels(int nation) const
+{
+    const Nation& n = _nations[nation];
+    return std::max(0, n.cities - (n.capitalTile >= 0 ? 1 : 0));
+}
+
+double Game::baseCap(int nation) const
+{
+    return _nations[nation].isHuman ? cfg::PLAYER_BASE_CAP : cfg::BOT_BASE_CAP[(int)_difficulty];
+}
+
 double Game::troopCap(int nation) const
 {
-    return cfg::MAX_TROOPS_PER_TILE * _nations[nation].tiles;
+    const Nation& n = _nations[nation];
+    if (n.isTribe) return cfg::TRIBE_START_TROOPS;
+    return baseCap(nation) + cityLevels(nation) * cfg::CAP_PER_CITY + std::max(0, n.tiles - cfg::START_TILES) * cfg::CAP_PER_TILE;
+}
+
+double Game::growthPerTick(int nation) const
+{
+    if (_nations[nation].isTribe) return 0;         // tribes never get new troops
+    const double troops = _nations[nation].troops, cap = troopCap(nation);
+    if (cap <= 0) return 0;
+    const double small = std::min(1.0, double(_nations[nation].tiles) / cfg::START_TILES);
+    const double speed = _nations[nation].isHuman ? 1.0 : cfg::BOT_GROWTH[(int)_difficulty];
+    return (cfg::GROWTH_BASE + std::pow(troops, cfg::GROWTH_EXP) / cfg::GROWTH_DIV) * (1.0 - troops / cap) * small * speed;
 }
 
 double Game::troopsInAttacks(int nation) const

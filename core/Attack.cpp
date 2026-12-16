@@ -33,9 +33,17 @@ BattleResult resolve(Rng& rng, double A, double D, double defMod)
 void frontier(const Map& map, int attacker, int target, std::vector<int>& out)
 {
     out.clear();
-    for (int i = 0; i < map.size(); ++i)
-        if (map.isLand(i) && map.owner(i) == target && map.touchesOwner(i, attacker))
-            out.push_back(i);
+    // only tiles next to the attacker's land can be on the front: scan its area (+1), in map order
+    const Map::Box b = map.ownerBox(attacker);
+    const int x0 = std::max(0, b.x0 - 1), x1 = std::min(map.width() - 1, b.x1 + 1);
+    const int y0 = std::max(0, b.y0 - 1), y1 = std::min(map.height() - 1, b.y1 + 1);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+        {
+            const int i = map.idx(x, y);
+            if (map.owner(i) == target && map.isLand(i) && map.touchesOwner(i, attacker))
+                out.push_back(i);
+        }
 }
 
 int tilesPerTick(int n, double mul)

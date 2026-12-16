@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "Format.h"
 #include "AppArgs.h"
 #include "LeaderboardView.h"
 #include "TextInputDialog.h"
@@ -63,7 +64,7 @@ void MainWindow::updateHud()
     const Nation& n = g->nation(me);
     long secs = g->tickCount() * cfg::TICK_MS / 1000;
     td::String hud;
-    hud.format(tr("hudFmt").c_str(), n.troops, g->troopCap(me), g->troopsInAttacks(me), n.gold,
+    hud.format(tr("hudFmt").c_str(), compact(n.troops).c_str(), compact(g->troopCap(me)).c_str(), compact(g->troopsInAttacks(me)).c_str(), compact(n.gold).c_str(),
                100.0 * g->landShare(me), (int)(c.attackShare() * 100 + 0.5), g->seed(), secs / 60, secs % 60, c.speed());
     if (c.isPaused())
     {

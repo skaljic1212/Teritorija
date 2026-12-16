@@ -23,3 +23,5 @@ setTargetPropertiesForGUIApp(${TERITORIJA_NAME} ${TERITORIJA_PLIST})
 setAppIcon(${TERITORIJA_NAME} ${CMAKE_CURRENT_LIST_DIR})
 setIDEPropertiesForGUIExecutable(${TERITORIJA_NAME} ${CMAKE_CURRENT_LIST_DIR})
 setPlatformDLLPath(${TERITORIJA_NAME})
+# Run in Xcode starts the Release build: Debug is several times slower and the game lags
+set_target_properties(${TERITORIJA_NAME} PROPERTIES XCODE_SCHEME_LAUNCH_CONFIGURATION Release)

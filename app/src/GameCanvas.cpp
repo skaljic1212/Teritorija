@@ -1,5 +1,6 @@
 #include "GameCanvas.h"
 #include "Icons.h"
+#include "Format.h"
 #include "AppArgs.h"
 #include "Palette.h"
 #include <gui/Transformation.h>
@@ -21,7 +22,7 @@ GameCanvas::GameCanvas()
 : gui::Canvas({gui::InputDevice::Event::PrimaryClicks, gui::InputDevice::Event::SecondaryClicks,
                gui::InputDevice::Event::Zoom, gui::InputDevice::Event::Keyboard,
                gui::InputDevice::Event::CursorMove, gui::InputDevice::Event::CursorDrag})
-, _timer(this, cfg::TICK_MS / 1000.0f, false)
+, _timer(this, FRAME_S, false)
 , _strTitle(tr("appTitle"))
 , _strPaused(tr("paused"))
 {
@@ -31,8 +32,12 @@ GameCanvas::GameCanvas()
     icons::createShield(_shield, 0.12f);
     _ring.createCircle(gui::Circle(gui::Point(0, 0), 1.0), 0.03f);
     _badge.createCircle(gui::Circle(gui::Point(0, 0), 1.0), 0.12f);
+    constexpr double PI = 3.14159265358979;
+    for (int i = 0; i < 4; ++i) icons::createWedge(_wedge[i], -PI / 2 + i * PI / 2, RING_IN, 0.02);      // top, right, bottom, left
+    icons::createSword(_swordR, 0.06f, PI / 4);
+    icons::createSword(_swordL, 0.06f, -PI / 4);
     // label fonts (bold), sizes in model units: the label grows with the territory
-    const float sizes[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49};
+    const float sizes[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49, 65, 86};
     _fontsOk = true;
     for (int i = 0; i < N_FONTS; ++i)
         _fontsOk = _fontsOk && _fonts[i].create("Helvetica", sizes[i], gui::Font::Style::Bold, gui::Font::Unit::LogicalPixel);
@@ -63,12 +68,18 @@ void GameCanvas::newGame(std::uint32_t seed)
     _cursor = gui::Cursor::Type::Default;
     setCursor(_cursor, true);
     _paused = false;
+    _escMenu = false;
     _placing = Building::None;
     _flashes.clear();
     _floaters.clear();
-    _feed.clear();
     _goldShown.clear();
     _noticesSeen = 0;
+    closeRing();
+    _dipMsgs.clear();
+    _alertT0 = -100;
+    _alertSeen = 0;
+    _frontTile.clear();
+    _frontPos.clear();
     _prevOwner.clear();
     _frontTile.clear();
     _overReported = false;
@@ -97,8 +108,17 @@ void GameCanvas::startDemo()
     refreshRows(true);
 }
 
+void GameCanvas::setEscMenu(bool open)
+{
+    if (_screen != Screen::Playing) return;
+    _escMenu = _paused = open;
+    if (onUpdate) onUpdate();
+    reDraw();
+}
+
 void GameCanvas::showMenu()
 {
+    _escMenu = _paused = false;
     _screen = Screen::Menu;
     _placing = Building::None;
     startDemo();
@@ -110,6 +130,7 @@ void GameCanvas::togglePause()
 {
     if (_screen != Screen::Playing) return;
     _paused = !_paused;
+    _escMenu = false;
     if (onUpdate) onUpdate();
     reDraw();
 }
@@ -148,6 +169,7 @@ void GameCanvas::nextDebugBot()
 void GameCanvas::fitToWindow()
 {
     _userZoomed = false;
+    _zoomT0 = 0;
     gui::Rect vis;
     visibleRect(vis);
     if (vis.width() <= 0 || vis.height() <= 0) return;
@@ -156,6 +178,42 @@ void GameCanvas::fitToWindow()
     scale(std::clamp(s, 0.2, 8.0));
     updateViewport();
     handleModelSizeChanged();
+    reDraw();
+}
+
+// After the start position is chosen: glide to it until the start area is START_VIEW of the window width.
+void GameCanvas::zoomToStart()
+{
+    gui::Rect vis;
+    visibleRect(vis);
+    const int cap = _game->nation(_game->humanId()).capitalTile;
+    if (vis.width() <= 0 || cap < 0) return;
+    const double viewW = vis.width() * getScale();
+    const double startW = 2 * std::sqrt(cfg::START_TILES / 3.14159) * TILE_PX;     // diameter of the start circle
+    _zoomFrom = gui::Point((vis.left + vis.right) / 2, (vis.top + vis.bottom) / 2);
+    _zoomTo = tileCenter(cap);
+    _zoomS0 = getScale();
+    _zoomS1 = std::clamp(START_VIEW * viewW / startW, _zoomS0, 8.0);
+    _zoomT0 = now();
+    _userZoomed = true;
+}
+
+void GameCanvas::stepZoom()
+{
+    if (_zoomT0 <= 0) return;
+    const double f = std::min(1.0, (now() - _zoomT0) / ZOOM_S), e = f * f * (3 - 2 * f);       // slow start and end
+    const double s = _zoomS0 * std::pow(_zoomS1 / _zoomS0, e);
+    // the point in the middle moves so that the start position drifts evenly to the centre of the screen
+    const double k = _zoomS1 > _zoomS0 * 1.001 ? (1 / _zoomS0 - 1 / s) / (1 / _zoomS0 - 1 / _zoomS1) : e;
+    const gui::Point c(_zoomFrom.x + (_zoomTo.x - _zoomFrom.x) * k, _zoomFrom.y + (_zoomTo.y - _zoomFrom.y) * k);
+    scale(s);
+    handleModelSizeChanged();
+    if (gui::ViewScroller* sc = getScroller())
+    {
+        const gui::Point o = mapOffset();
+        sc->scrollVisibleOriginTo(gui::Point(c.x + o.x - _viewPxW / s / 2, c.y + o.y - _viewPxH / s / 2));
+    }
+    if (f >= 1.0) _zoomT0 = 0;
     reDraw();
 }
 
@@ -176,6 +234,7 @@ void GameCanvas::onResize(const gui::Size& newSize)
 void GameCanvas::zoom(double factor)
 {
     _userZoomed = true;
+    _zoomT0 = 0;
     gui::Rect vis;
     visibleRect(vis);
     gui::Point c((vis.left + vis.right) / 2, (vis.top + vis.bottom) / 2);
@@ -226,7 +285,7 @@ bool GameCanvas::tryBuild(int tile, Building b)
     if (_game->build(me, tile, b))
     {
         td::String s;
-        s.format("-%d", cost);
+        s = compact(-(double)cost, true);
         addFloater(tile, s, td::ColorID::Gold);
         _flashes.push_back({tile, now(), true});
         refreshRows(false);
@@ -246,16 +305,54 @@ bool GameCanvas::tryBuild(int tile, Building b)
 
 // ------------------------------------------------------------------ tick loop (gui::Timer)
 
+// Called ~60 times per second. The game itself still runs in fixed ticks of TICK_MS; the frames in
+// between show the last tick's conquests bit by bit, so borders flow instead of jumping.
 void GameCanvas::step()
 {
-    if (_screen == Screen::Playing && !_paused)
+    const double t = now();
+    const double dt = std::clamp(t - _lastStep, 0.0, 0.25);     // after a stall do not try to catch up
+    _lastStep = t;
+    stepZoom();
+    const bool playing = _screen == Screen::Playing && !_paused;
+    // at speed x2 / x4 the ticks come more often (not several at once), so every frame has the same work
+    const double tickS = cfg::TICK_MS / 1000.0 / (playing ? std::max(1, _speed) : 1);
+    if (playing || _screen == Screen::Menu)
     {
-        for (int i = 0; i < _speed && _game->state() == Game::State::Running; ++i)
-            _game->tick();
-        refreshRows(false);
-        processEffects();
-        updateFrontTiles();
-        if (_game->state() == Game::State::Over && !_overReported)
+        _acc += dt;
+        bool ticked = false;
+        while (_acc >= tickS)
+        {
+            _acc -= tickS;
+            ticked = true;
+            if (playing)
+            {
+                if (_game->state() == Game::State::Running) _game->tick();
+            }
+            else                            // demo game behind the start screen
+            {
+                _game->tick();
+                if (_game->state() != Game::State::Running) startDemo();
+            }
+        }
+        if (ticked)
+        {
+            collectChanges();
+            computeCentroids(false);
+            if (playing)
+            {
+                processEffects();
+                updateFrontTiles();
+            }
+        }
+        const bool over = _game->state() == Game::State::Over;
+        revealChanges(over ? 1.0 : _acc / tickS + FRAME_S / tickS);
+        const double glide = 1 - std::exp(-5.0 * dt);       // the same speed at any frame rate
+        for (size_t i = 0; i < _centroid.size(); ++i)       // labels glide to their new place
+        {
+            _centroid[i].x += (_centroidTarget[i].x - _centroid[i].x) * glide;
+            _centroid[i].y += (_centroidTarget[i].y - _centroid[i].y) * glide;
+        }
+        if (playing && over && !_overReported)
         {
             _overReported = true;
             _screen = Screen::Over;
@@ -263,14 +360,11 @@ void GameCanvas::step()
         }
         reDraw();
     }
-    else if (_screen == Screen::Menu)       // demo game behind the start screen
+    if (onUpdate && t - _lastUpdate >= cfg::TICK_MS / 1000.0 * 0.9)     // HUD and bottom bar: 10 times per second is enough
     {
-        _game->tick();
-        if (_game->state() != Game::State::Running) startDemo();
-        refreshRows(false);
-        reDraw();
+        _lastUpdate = t;
+        onUpdate();
     }
-    if (onUpdate) onUpdate();
 }
 
 // ------------------------------------------------------------------ render cache
@@ -290,67 +384,158 @@ int GameCanvas::styleOf(int t) const
         return 2;
     }
     if (!m.isLand(t)) return 0;
-    int o = m.owner(t);
+    const int o = _prevOwner[t];        // the owner shown on screen
     if (o < 0) return 1;
-    return 3 + 2 * o + (m.isBorder(t) ? 1 : 0);
+    int nb[4];
+    const int n = m.neighbors(t, nb);
+    for (int k = 0; k < n; ++k)
+        if (m.isLand(nb[k]) && _prevOwner[nb[k]] != o) return 3 + 2 * o + 1;
+    return 3 + 2 * o;
 }
 
-// Run-length encoding per row: neighbouring tiles of the same colour become one rectangle.
-// Only rows whose colours changed since the last refresh are rebuilt.
+// Shows the current state of the game at once (new game, start position chosen, ...).
 void GameCanvas::refreshRows(bool force)
 {
     const Map& m = _game->map();
-    const int W = m.width(), H = m.height();
-    if (force || (int)_tileStyle.size() != m.size())
-    {
-        _tileStyle.assign(m.size(), -1);
-        _rows.assign(H, {});
-        force = true;
-    }
-    // conquered / lost tiles of the player blink (satisfying feedback)
-    const int me = _game->humanId();
-    if ((int)_prevOwner.size() != m.size())
+    if (force || (int)_tileStyle.size() != m.size() || (int)_prevOwner.size() != m.size())
     {
         _prevOwner.resize(m.size());
         for (int i = 0; i < m.size(); ++i) _prevOwner[i] = m.owner(i);
+        _reveal.clear();
+        _revealed = 0;
+        _tileStyle.resize(m.size());
+        for (int i = 0; i < m.size(); ++i) _tileStyle[i] = styleOf(i);
+        _shapes.resize(5 + 2 * _game->nations().size());
+        for (auto& p : _shapes) if (!p) p = std::make_unique<StyleShape>();
+        _dirty.assign(_shapes.size(), 1);
+        rebuildShapes();
+        computeCentroids(true);
+        return;
     }
-    else
+    collectChanges();
+    revealChanges(1.0);
+    computeCentroids(true);
+}
+
+void GameCanvas::collectChanges()
+{
+    revealChanges(1.0);             // finish the previous tick first
+    const Map& m = _game->map();
+    _reveal.clear();
+    _revealed = 0;
+    for (int i = 0; i < m.size(); ++i)
+        if (m.owner(i) != _prevOwner[i]) _reveal.push_back(i);
+    // scattered order (hash of the tile): the whole front moves, not a sweep from top to bottom
+    auto h = [](int t) { return (std::uint32_t)t * 2654435761u; };
+    std::sort(_reveal.begin(), _reveal.end(), [h](int a, int b) { return h(a) < h(b); });
+}
+
+void GameCanvas::revealChanges(double fraction)
+{
+    const size_t end = std::min(_reveal.size(), (size_t)std::ceil(std::clamp(fraction, 0.0, 1.0) * _reveal.size()));
+    if (_revealed >= end) return;
+    const Map& m = _game->map();
+    const int me = _game->humanId();
+    const double t = now();
+    const size_t begin = _revealed;
+    for (; _revealed < end; ++_revealed)
     {
-        double t = now();
-        for (int i = 0; i < m.size(); ++i)
-        {
-            int o = m.owner(i);
-            if (o == _prevOwner[i]) continue;
-            if (me >= 0 && (o == me || _prevOwner[i] == me) && _flashes.size() < 4000)
-                _flashes.push_back({i, t, o == me});
-            _prevOwner[i] = o;
-        }
+        const int i = _reveal[_revealed], o = m.owner(i);
+        // conquered / lost tiles of the player blink (satisfying feedback)
+        if (me >= 0 && (o == me || _prevOwner[i] == me) && _flashes.size() < 3000)
+            _flashes.push_back({i, t, o == me});
+        _prevOwner[i] = o;
     }
-    _rowsRebuilt = 0;
-    std::vector<int> row(W);
+    for (size_t k = begin; k < end; ++k)    // the tile and its neighbours may change style (outline)
+    {
+        int nb[4];
+        const int n = m.neighbors(_reveal[k], nb);
+        restyle(_reveal[k]);
+        for (int j = 0; j < n; ++j) restyle(nb[j]);
+    }
+    rebuildShapes();
+}
+
+void GameCanvas::restyle(int tile)
+{
+    const int s = styleOf(tile);
+    int& old = _tileStyle[tile];
+    if (s == old) return;
+    _dirty[old + 2] = _dirty[s + 2] = 1;
+    old = s;
+}
+
+// Rebuilds the shapes of the changed styles. Each row is run-length encoded and equal runs of
+// consecutive rows are merged into one rectangle; all rectangles of a style form one path.
+void GameCanvas::rebuildShapes()
+{
+    const Map& m = _game->map();
+    const int W = m.width(), H = m.height();
+    struct Box { int x0, x1, y0, y1; };
+    std::vector<std::vector<Box>> boxes(_shapes.size());
+    std::vector<std::vector<size_t>> open(_shapes.size());      // boxes that end in the previous row
+    std::vector<std::vector<size_t>> next(_shapes.size());
+    _dirty[1 + 2] = 0;              // neutral land is the background: no shape needed
     for (int y = 0; y < H; ++y)
     {
-        bool changed = force;
-        for (int x = 0; x < W; ++x)
+        const int* row = &_tileStyle[m.idx(0, y)];
+        for (int x = 0; x < W;)
         {
-            row[x] = styleOf(m.idx(x, y));
-            if (row[x] != _tileStyle[m.idx(x, y)]) changed = true;
-        }
-        if (!changed) continue;
-        ++_rowsRebuilt;
-        std::copy(row.begin(), row.end(), _tileStyle.begin() + m.idx(0, y));
-        auto& runs = _rows[y];
-        runs.clear();
-        int start = 0;
-        for (int x = 1; x <= W; ++x)
-            if (x == W || row[x] != row[start])
+            int e = x + 1;
+            while (e < W && row[e] == row[x]) ++e;
+            const int k = row[x] + 2;
+            if (_dirty[k])
             {
-                runs.push_back({start, x - 1, row[start]});
-                start = x;
+                bool merged = false;
+                for (size_t b : open[k])
+                    if (boxes[k][b].x0 == x && boxes[k][b].x1 == e)
+                    {
+                        boxes[k][b].y1 = y + 1;
+                        next[k].push_back(b);
+                        merged = true;
+                        break;
+                    }
+                if (!merged)
+                {
+                    boxes[k].push_back({x, e, y, y + 1});
+                    next[k].push_back(boxes[k].size() - 1);
+                }
             }
+            x = e;
+        }
+        for (size_t k = 0; k < open.size(); ++k)
+            if (_dirty[k]) { open[k].swap(next[k]); next[k].clear(); }
     }
+    _rowsRebuilt = 0;
+    for (size_t k = 0; k < _shapes.size(); ++k)
+    {
+        if (!_dirty[k]) continue;
+        _dirty[k] = 0;
+        ++_rowsRebuilt;
+        StyleShape& s = *_shapes[k];
+        s.shape = gui::Shape();
+        s.used = !boxes[k].empty();
+        if (!s.used) continue;
+        int x0 = W, x1 = 0, y0 = H, y1 = 0;
+        gui::Shape::Bezier path = s.shape.createBezier(1);
+        for (const Box& b : boxes[k])
+        {
+            path.moveTo(gui::Point(b.x0 * TILE_PX, b.y0 * TILE_PX));
+            path.lineTo(gui::Point(b.x1 * TILE_PX, b.y0 * TILE_PX));
+            path.lineTo(gui::Point(b.x1 * TILE_PX, b.y1 * TILE_PX));
+            path.lineTo(gui::Point(b.x0 * TILE_PX, b.y1 * TILE_PX), true);
+            x0 = std::min(x0, b.x0); x1 = std::max(x1, b.x1);
+            y0 = std::min(y0, b.y0); y1 = std::max(y1, b.y1);
+        }
+        path.end();
+        s.box = gui::Rect(x0 * TILE_PX, y0 * TILE_PX, x1 * TILE_PX, y1 * TILE_PX);
+    }
+}
 
-    // nation label positions = centroid of owned tiles
+// nation label positions = centroid of owned tiles
+void GameCanvas::computeCentroids(bool snap)
+{
+    const Map& m = _game->map();
     const int nN = (int)_game->nations().size();
     std::vector<double> sx(nN, 0), sy(nN, 0);
     std::vector<int> cnt(nN, 0);
@@ -362,9 +547,12 @@ void GameCanvas::refreshRows(bool force)
         sy[o] += m.yOf(i);
         cnt[o]++;
     }
-    _centroid.assign(nN, gui::Point(-1, -1));
+    _centroidTarget.assign(nN, gui::Point(-1, -1));
     for (int n = 0; n < nN; ++n)
-        if (cnt[n]) _centroid[n] = gui::Point((sx[n] / cnt[n] + 0.5) * TILE_PX, (sy[n] / cnt[n] + 0.5) * TILE_PX);
+        if (cnt[n]) _centroidTarget[n] = gui::Point((sx[n] / cnt[n] + 0.5) * TILE_PX, (sy[n] / cnt[n] + 0.5) * TILE_PX);
+    if (snap || (int)_centroid.size() != nN) _centroid = _centroidTarget;
+    for (int n = 0; n < nN; ++n)        // appeared or gone: no gliding
+        if (_centroid[n].x < 0 || _centroidTarget[n].x < 0) _centroid[n] = _centroidTarget[n];
 }
 
 // ------------------------------------------------------------------ geometry helpers
@@ -461,12 +649,14 @@ void GameCanvas::onDraw(const gui::Rect& rect)
     _overlayRects.clear();
     if (_screen == Screen::Playing || _screen == Screen::Over || (_screen == Screen::Manual && _beforeManual != Screen::Menu))
     {
+        if (_screen == Screen::Playing) drawAlert();
         drawHud();
         if (_debug) drawDebugHud();
     }
     if (_screen == Screen::Menu) drawMenu();
     else if (_screen == Screen::Manual) drawManual();
     else if (_screen == Screen::Over) drawOverOverlay();
+    else if (_escMenu) drawEscMenu();
     else if (_paused)
     {
         gui::Rect vis;
@@ -476,6 +666,7 @@ void GameCanvas::onDraw(const gui::Rect& rect)
         if (const gui::Font* f = uiFont(40, true)) gui::DrawableString::draw(tr("paused"), box, f, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
         else _strPaused.draw(box, kFontTitle, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
     }
+    if (_screen == Screen::Playing && !_escMenu) drawRing();
     if (_iBeam)     // text cursor (I-beam) drawn at the mouse position
     {
         const double h = px(9), w = px(3.5), x = _hoverPt.x, y = _hoverPt.y;
@@ -495,56 +686,47 @@ void GameCanvas::onDraw(const gui::Rect& rect)
 void GameCanvas::drawMap(const gui::Rect& rect)
 {
     const Map& m = _game->map();
-    int y0 = std::max(0, (int)std::floor(rect.top / TILE_PX));
-    int y1 = std::min(m.height() - 1, (int)std::floor(rect.bottom / TILE_PX));
-    int x0 = std::max(0, (int)std::floor(rect.left / TILE_PX));
-    int x1 = std::min(m.width() - 1, (int)std::floor(rect.right / TILE_PX));
-    // overlap of neighbouring rectangles: 1.5 screen pixels (a fixed model overlap shrinks below
-    // a pixel when zoomed out and the dark background showed through as lines)
-    const double seam = std::max(1.0, px(1.5));
-    for (int y = y0; y <= y1; ++y)
-        for (const Run& r : _rows[y])
-        {
-            if (r.x1 < x0 || r.x0 > x1) continue;   // only what intersects the redraw rect
-            // the overlap hides anti-aliasing seams between rows at fractional zoom
-            gui::Rect rr(r.x0 * TILE_PX, y * TILE_PX, (r.x1 + 1) * TILE_PX + seam, (y + 1) * TILE_PX + seam);
-            if (r.style == 0) gui::Shape::drawRect(rr, pal::Water);
-            else if (r.style == 1) gui::Shape::drawRect(rr, pal::Neutral);
-            else if (r.style == 2) gui::Shape::drawRect(rr, pal::Abroad);
-            else if (r.style == -2)     // outline of Bosnia
-            {
-                gui::Shape::drawRect(rr, td::ColorID::Gray);
-            }
-            else
-            {
-                int o = (r.style - 3) / 2;
-                if ((r.style - 3) & 1) gui::Shape::drawRect(rr, pal::outline(o));   // outline
-                else
-                {
-                    gui::Shape::drawRect(rr, pal::Neutral);                    // light inside
-                    gui::Shape::drawRect(rr, pal::tint(o), pal::fill(o));
-                }
-            }
-        }
+    const gui::Rect all(0, 0, m.width() * TILE_PX, m.height() * TILE_PX);
+    auto fill = [&](int style, td::ColorID c)
+    {
+        const StyleShape& s = *_shapes[style + 2];
+        if (!s.used || s.box.right < rect.left || s.box.left > rect.right || s.box.bottom < rect.top || s.box.top > rect.bottom) return;
+        s.shape.drawFill(c);
+    };
+    const int nN = (int)_game->nations().size();
+    // A path has no alpha in natID, so the light tint is made the other way round: full colour first,
+    // then a transparent layer of the neutral colour over it. Nations get two layers, tribes only the
+    // second: (1 - a1) * (1 - a2) = NationTint and 1 - a2 = TribeTint.
+    gui::Shape::drawRect(all, pal::Neutral);
+    for (int o = 0; o < nN; ++o) if (!pal::isTribe(o)) fill(3 + 2 * o, pal::fill(o));
+    gui::Shape::drawRect(all, 1.0f - pal::NationTint / pal::TribeTint, pal::Neutral);
+    for (int o = 0; o < nN; ++o) if (pal::isTribe(o)) fill(3 + 2 * o, pal::fill(o));
+    gui::Shape::drawRect(all, 1.0f - pal::TribeTint, pal::Neutral);
+    fill(0, pal::Water);
+    fill(2, pal::Abroad);
+    gui::Shape::drawRect(all, pal::Abroad, (float)px(3));      // hides the anti-aliased edge of the map rectangle
+    for (int o = 0; o < nN; ++o) fill(3 + 2 * o + 1, pal::outline(o));
+    fill(-2, td::ColorID::Gray);            // outline of Bosnia
 }
 
 void GameCanvas::drawBuildingBadge(const gui::Point& c, Building b, int owner, int level, bool capital, bool pending)
 {
-    const double R = iconR(0.85, capital ? 1.25 : 1.0);
+    const double R = badgeR(capital);
     const td::ColorID col = pending ? td::ColorID::Silver : owner >= 0 ? pal::fill(owner) : td::ColorID::White;
     const td::ColorID ring = pending ? td::ColorID::Gray : capital ? td::ColorID::Gold : b == Building::Shield ? td::ColorID::DeepSkyBlue : td::ColorID::White;
     // dark disc with a ring, the icon inside in the owner's colour
     _badge.drawFillAndWireAtPointWithScale(td::ColorID::Black, ring, c, R);
     const double r = R * 0.62;
+    const bool details = r > px(4.5);      // windows are invisible on tiny badges: skip them
     if (b == Building::City)
     {
         _star.drawFillAndWireAtPointWithScale(col, td::ColorID::White, c, r);
-        icons::drawHouseWindows(c, r, td::ColorID::Black);
+        if (details) icons::drawHouseWindows(c, r, td::ColorID::Black);
     }
     else if (b == Building::Factory)
     {
         _factory.drawFillAndWireAtPointWithScale(col, td::ColorID::White, c, r);
-        icons::drawFactoryWindows(c, r, td::ColorID::Black);
+        if (details) icons::drawFactoryWindows(c, r, td::ColorID::Black);
     }
     else
     {
@@ -565,6 +747,7 @@ void GameCanvas::drawBuildingBadge(const gui::Point& c, Building b, int owner, i
 void GameCanvas::drawBuildings(const gui::Rect& rect)
 {
     const Map& m = _game->map();
+    _badgePts.clear();
     for (int i = 0; i < m.size(); ++i)
     {
         Building b = m.tile(i).building;
@@ -575,14 +758,18 @@ void GameCanvas::drawBuildings(const gui::Rect& rect)
         int o = m.owner(i);
         bool capital = o >= 0 && _game->nation(o).capitalTile == i;
         drawBuildingBadge(c, b, o, m.tile(i).level, capital, false);
+        _badgePts.push_back(c);
     }
-    // under construction (0.5 s): gray badge and a progress bar under it
+    if (const int me = _game->humanId(); me >= 0 && _screen == Screen::Playing)     // the name keeps clear of the expansion label
+        for (const Attack& a : _game->attacks())
+            if (a.active && a.attacker == me && a.target < 0) { _badgePts.push_back(expansionPoint()); break; }
+    // under construction (2.5 s): gray badge and a progress bar under it
     for (const Game::PendingView& p : _game->pendingBuilds())
     {
         gui::Rect tRect = tileRect(p.tile);
         if (tRect.right < rect.left || tRect.left > rect.right || tRect.bottom < rect.top || tRect.top > rect.bottom) continue;
         gui::Point c((tRect.left + tRect.right) / 2, (tRect.top + tRect.bottom) / 2);
-        const double r = iconR(0.85);
+        const double r = badgeR(false);
         int lvl = m.tile(p.tile).building == p.b ? m.tile(p.tile).level + 1 : 1;     // stacking: the next number
         drawBuildingBadge(c, p.b, p.nation, lvl, false, true);
         double f = std::clamp(p.progress, 0.0, 1.0);
@@ -592,41 +779,64 @@ void GameCanvas::drawBuildings(const gui::Rect& rect)
     }
 }
 
-namespace
-{
-// 950 -> "950", 1220 -> "1.22K", 12600 -> "12.6K"
-td::String shortNum(double v)
-{
-    td::String s;
-    if (v < 1000) s.format("%.0f", v);
-    else if (v < 10000) s.format("%.2fK", v / 1000);
-    else if (v < 1e6) s.format("%.1fK", v / 1000);
-    else s.format("%.2fM", v / 1e6);
-    return s;
-}
-}
-
 // Name in big letters with the troops below; the size follows the territory size.
 void GameCanvas::drawLabels()
 {
-    static const double fontSize[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49};
+    static const double fontSize[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49, 65, 86};
+    gui::Rect vis;
+    visibleRect(vis);
+    // zoomed out (up to 3 times the size of the whole-map view) the troop numbers are twice as big
+    const double fit = std::min(_viewPxW / (_game->map().width() * TILE_PX), _viewPxH / (_game->map().height() * TILE_PX));
+    const double zoomed = fit > 0 ? getScale() / fit : 1.0;
+    const double troopMul = zoomed <= 3.0 ? 2.0 : zoomed <= 4.5 ? 1.4 : 1.0;
     for (const Nation& n : _game->nations())
     {
         if (!n.alive || _centroid[n.id].x < 0) continue;
         td::String name = displayName(n.id);
-        double target = std::sqrt((double)n.tiles) * 1.25;   // ~ territory width / 6
+        double target = std::sqrt((double)n.tiles) * 1.0;    // ~ territory width / 7
         int k = 0;
-        while (k + 1 < N_FONTS && fontSize[k + 1] <= target) ++k;
+        while (k + 1 < N_NAME_FONTS && fontSize[k + 1] <= target) ++k;
         double fs = fontSize[k];
         gui::Point p = _centroid[n.id];
+        if (p.x + fs * 6 < vis.left || p.x - fs * 6 > vis.right || p.y + fs * 2 < vis.top || p.y - fs * 2 > vis.bottom) continue;
+        int kt = std::max(0, k - 1);
+        const double wanted = fontSize[kt] * troopMul;
+        while (kt + 1 < N_FONTS && fontSize[kt + 1] <= wanted * 1.1) ++kt;
+        const double fsTroops = fontSize[kt];
+        // Black text on a dark building badge is unreadable: move the label just below or above the badge,
+        // but only if it stays on the nation's own land (the smallest move wins).
+        auto covered = [&](double y)
+        {
+            const double R = badgeR(false);
+            for (const gui::Point& b : _badgePts)
+                if (std::abs(b.x - p.x) < fs * 2.5 + R && b.y + R > y - fs && b.y - R < y + fs * 0.3 + fsTroops) return true;
+            return false;
+        };
+        if (covered(p.y))
+        {
+            const double R = badgeR(true);
+            double bestY = p.y, bestMove = fs * 5;
+            for (const gui::Point& b : _badgePts)
+                for (double y : {b.y + R + fs, b.y - R - fs * 0.3 - fsTroops})
+                {
+                    if (std::abs(y - p.y) >= bestMove || covered(y)) continue;
+                    const int t = tileAt(gui::Point(p.x, y));
+                    if (t < 0 || _game->map().owner(t) != n.id) continue;
+                    bestMove = std::abs(y - p.y);
+                    bestY = y;
+                }
+            p.y = bestY;
+        }
         gui::Rect rName(p.x - fs * 12, p.y - fs * 1.0, p.x + fs * 12, p.y + fs * 0.25);
-        gui::Rect rTroops(p.x - fs * 12, p.y + fs * 0.2, p.x + fs * 12, p.y + fs * 0.2 + fontSize[std::max(0, k - 2)] * 1.3);
-        td::ColorID c = n.isTribe ? td::ColorID::DimGray : td::ColorID::DarkSlateGray;
-        td::String troops = shortNum(n.troops);
+        gui::Rect rTroops(p.x - fs * 12, p.y + fs * 0.2, p.x + fs * 12, p.y + fs * 0.2 + fsTroops * 1.3);
+        const bool ally = !n.isTribe && !n.isHuman && _game->allied(_game->humanId(), n.id);
+        const td::ColorID c = ally ? td::ColorID::DarkGreen : td::ColorID::Black;
+        td::String troops = compact(n.troops);
         if (_fontsOk)
         {
             gui::DrawableString::draw(name, rName, font(k), c, td::TextAlignment::Center, td::VAlignment::Center);
-            gui::DrawableString::draw(troops, rTroops, font(k - 2), c, td::TextAlignment::Center, td::VAlignment::Center);
+            if (fsTroops >= px(4))      // smaller text is unreadable: do not draw it
+                gui::DrawableString::draw(troops, rTroops, font(kt), c, td::TextAlignment::Center, td::VAlignment::Center);
         }
         else
         {
@@ -729,10 +939,13 @@ void GameCanvas::drawSpawnChoice()
     gui::Point c = tileCenter(_hoverTile);
     gui::Point o = mapOffset();         // drawn after the map transform is restored
     c.x += o.x; c.y += o.y;
-    double r = 4 * TILE_PX;     // about the size of the starting area
-    gui::Rect box(c.x - r, c.y - r, c.x + r, c.y + r);
-    gui::Shape::drawRect(box, 0.35f, ok ? pal::fill(_game->humanId()) : td::ColorID::Red);
-    gui::Shape::drawRect(box, ok ? pal::fill(_game->humanId()) : td::ColorID::Red, 2.0f);
+    // exactly the tiles the start would take (an uneven circle)
+    const td::ColorID col = ok ? pal::fill(_game->humanId()) : td::ColorID::Red;
+    for (int t : _game->startArea(_game->humanId(), _hoverTile, cfg::START_TILES))
+    {
+        gui::Rect tr0 = tileRect(t);
+        gui::Shape::drawRect(gui::Rect(tr0.left + o.x, tr0.top + o.y, tr0.right + o.x, tr0.bottom + o.y), 0.6f, col);
+    }
     if (ok) drawBuildingBadge(c, Building::City, _game->humanId(), 1, true, false);
 }
 
@@ -755,79 +968,57 @@ void GameCanvas::addFloater(int tile, const td::String& s, td::ColorID c, int fn
     _floaters.push_back({tileCenter(tile), s, c, now(), fnt});
 }
 
-void GameCanvas::addFeed(const td::String& s, td::ColorID c)
-{
-    // the same message within 10 s is not repeated (bots often re-launch attacks)
-    for (const FeedItem& f : _feed)
-        if (f.text == s && now() - f.t0 < 10.0) return;
-    _feed.push_front({s, c, now()});
-    while (_feed.size() > 8) _feed.pop_back();
-}
-
 void GameCanvas::processEffects()
 {
     const int me = _game->humanId();
-    auto nameOf = [this, me](int n) { return n == me ? tr("you") : td::String(_game->nation(n).name.c_str()); };
     const auto& ns = _game->notices();
-    for (; _noticesSeen < ns.size(); ++_noticesSeen)
+    for (; _noticesSeen < ns.size(); ++_noticesSeen)    // numbers that rise from the map, only for my own actions
     {
         const Notice& n = ns[_noticesSeen];
-        td::String s, amount;
-        amount.format("+%d", n.amount);
-        bool mine = n.actor == me, vsMe = n.victim == me;
+        const int other = n.actor == me ? n.victim : n.actor;
+        if (n.actor == me || n.victim == me)
+        {
+            if (n.type == Notice::Type::AllianceMade) addDipMsg("dipMade", other, td::ColorID::LimeGreen);
+            else if (n.type == Notice::Type::AllianceRefused && n.actor != me) addDipMsg("dipRefused", other, td::ColorID::LightCoral);
+            else if (n.type == Notice::Type::AllianceEnded) addDipMsg("dipEnded", other, td::ColorID::Silver);
+            else if (n.type == Notice::Type::AllianceBroken) addDipMsg("dipBroken", other, td::ColorID::LightCoral);
+        }
+        if (n.actor != me) continue;
+        td::String f;
         switch (n.type)
         {
         case Notice::Type::AttackLaunched:
-            if (vsMe) { s.format(tr("feedAttacked").c_str(), nameOf(n.actor).c_str()); addFeed(s, td::ColorID::Red); }
+        case Notice::Type::AllianceMade:
+        case Notice::Type::AllianceRefused:
+        case Notice::Type::AllianceEnded:
+        case Notice::Type::AllianceBroken:
             break;
         case Notice::Type::TribeDestroyed:
-            if (mine)
-            {
-                s.format(tr("feedTribeMine").c_str(), nameOf(n.victim).c_str(), n.amount);
-                addFeed(s, td::ColorID::DarkGreen);
-                addFloater(n.tile, amount, td::ColorID::Gold, 5);
-            }
-            else { s.format(tr("feedTribeOther").c_str(), nameOf(n.actor).c_str(), nameOf(n.victim).c_str()); addFeed(s, td::ColorID::Gray); }
-            break;
         case Notice::Type::CapitalCaptured:
-            if (mine)
-            {
-                s.format(tr("feedCapitalMine").c_str(), nameOf(n.victim).c_str(), n.amount);
-                addFeed(s, td::ColorID::DarkGreen);
-                addFloater(n.tile, amount, td::ColorID::Gold, 5);
-            }
-            else if (vsMe) { s.format(tr("feedCapitalLost").c_str(), nameOf(n.actor).c_str()); addFeed(s, td::ColorID::Red); }
-            else { s.format(tr("feedCapitalOther").c_str(), nameOf(n.actor).c_str(), nameOf(n.victim).c_str()); addFeed(s, td::ColorID::Gray); }
+        case Notice::Type::NationEliminated:
+            f.format("+%d", n.amount);
+            addFloater(n.tile, f, td::ColorID::Gold, 5);
             break;
         case Notice::Type::AttackRepelled:
-            if (mine)
-            {
-                s.format(tr("feedRepelled").c_str(), nameOf(n.victim).c_str(), n.amount);
-                addFeed(s, td::ColorID::DarkGreen);
-                td::String f;
-                f.format("-%d", n.amount);
-                addFloater(n.tile, f, td::ColorID::OrangeRed, 4);
-            }
-            break;
-        case Notice::Type::NationEliminated:
-            if (mine)
-            {
-                s.format(tr("feedElimMine").c_str(), nameOf(n.victim).c_str(), n.amount);
-                addFeed(s, td::ColorID::DarkGreen);
-                addFloater(n.tile, amount, td::ColorID::Gold, 5);
-            }
-            else if (!vsMe) { s.format(tr("feedElimOther").c_str(), nameOf(n.actor).c_str(), nameOf(n.victim).c_str()); addFeed(s, td::ColorID::Gray); }
+            f.format("-%d", n.amount);
+            addFloater(n.tile, f, td::ColorID::OrangeRed, 4);
             break;
         }
     }
-    // gold from tribe tiles: one "+N" per attack every half second
+    for (const Attack& a : _game->attacks())
+        if (a.active && a.target == me && a.id > _alertSeen)
+        {
+            _alertSeen = a.id;
+            if (now() - _alertT0 > ALERT_S) _alertT0 = now();       // several at once: one warning
+        }
+    // gold from enemy tiles: one "+N" per attack every half second
     bool any = false;
     for (const Attack& a : _game->attacks())
     {
         if (a.attacker != me) continue;
         any = true;
         int& shown = _goldShown[a.id];
-        if (a.goldGained - shown >= cfg::TRIBE_TILE_GOLD && _game->tickCount() % 5 == 0)
+        if (a.goldGained - shown >= cfg::ENEMY_TILE_GOLD && _game->tickCount() % 5 == 0)
         {
             td::String s;
             s.format("+%d", a.goldGained - shown);
@@ -840,17 +1031,35 @@ void GameCanvas::processEffects()
 
 void GameCanvas::drawEffects()
 {
-    const double t = now(), FLASH = 0.6, FLOAT = 1.6;
+    const double t = now(), FLASH = 1.0, FLOAT = 1.6;
     _flashes.erase(std::remove_if(_flashes.begin(), _flashes.end(), [t, FLASH](const Flash& f) { return t - f.t0 > FLASH; }),
                    _flashes.end());
+    // The front is a glowing wave: a new tile pops up (grows from its middle) in white, turns into the
+    // full colour of the nation and then fades slowly into the normal light area behind the front.
+    const int me = _game->humanId();
+    gui::Rect vis;
+    visibleRect(vis);
     for (const Flash& f : _flashes)
     {
-        float a = (float)(0.85 * (1.0 - (t - f.t0) / FLASH));
-        gui::Shape::drawRect(tileRect(f.tile), a, f.good ? td::ColorID::White : td::ColorID::Red);
+        gui::Rect r = tileRect(f.tile);
+        if (r.right < vis.left || r.left > vis.right || r.bottom < vis.top || r.top > vis.bottom) continue;
+        const double age = (t - f.t0) / FLASH;
+        const double HEAD = 0.18;                       // share of the time the tile is white
+        if (age < HEAD)
+        {
+            const double h = age / HEAD, in = (1 - h) * (1 - h) * 0.35 * TILE_PX;
+            r = gui::Rect(r.left + in, r.top + in, r.right - in, r.bottom - in);
+            gui::Shape::drawRect(r, (float)(0.95 - 0.35 * h), f.good ? td::ColorID::White : td::ColorID::Yellow);
+        }
+        else
+        {
+            const double h = 1 - (age - HEAD) / (1 - HEAD);
+            gui::Shape::drawRect(r, (float)(0.75 * h * h), f.good ? pal::fill(me) : td::ColorID::Red);
+        }
     }
     _floaters.erase(std::remove_if(_floaters.begin(), _floaters.end(), [t, FLOAT](const Floater& f) { return t - f.t0 > FLOAT; }),
                     _floaters.end());
-    static const double fontSize[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49};
+    static const double fontSize[N_FONTS] = {7, 9, 12, 16, 21, 28, 37, 49, 65, 86};
     for (const Floater& f : _floaters)
     {
         double age = t - f.t0, fs = fontSize[std::clamp(f.font, 0, N_FONTS - 1)];
@@ -899,47 +1108,102 @@ void GameCanvas::updateFrontTiles()
     std::vector<int> front;
     for (const Attack& a : _game->attacks())
     {
-        if (!a.active || (a.attacker != me && a.target != me)) continue;
+        if (!a.active || (a.attacker != me && a.target != me) || a.target < 0) continue;    // expansion has a fixed place
         if (a.delayTicks > 0) { next[a.id] = a.focusTile; continue; }   // troops still marching
         battle::frontier(m, a.attacker, a.target, front);
         if (front.empty()) continue;
-        double sx = 0, sy = 0;
-        for (int t : front) { sx += m.xOf(t); sy += m.yOf(t); }
-        sx /= front.size();
-        sy /= front.size();
+        // start where the attack was aimed, then follow the border from there: the label never jumps along the front
+        const auto prev = _frontTile.find(a.id);
+        const int from = prev != _frontTile.end() && prev->second >= 0 ? prev->second : a.focusTile;
         int best = front[0];
         double bestD = 1e18;
         for (int t : front)
         {
-            double d = (m.xOf(t) - sx) * (m.xOf(t) - sx) + (m.yOf(t) - sy) * (m.yOf(t) - sy);
+            const double dx = m.xOf(t) - m.xOf(from), dy = m.yOf(t) - m.yOf(from), d = dx * dx + dy * dy;
             if (d < bestD) { bestD = d; best = t; }
         }
         next[a.id] = best;
     }
     _frontTile.swap(next);
+    for (auto it = _frontPos.begin(); it != _frontPos.end();)
+        it = _frontTile.count(it->first) ? std::next(it) : _frontPos.erase(it);
 }
 
 // Troop label on the front: blue box = my attack, red box = an attack on me.
+// Troops on neutral land: always just above my capital (the middle of my land without a capital)
+gui::Point GameCanvas::expansionPoint() const
+{
+    const int me = _game->humanId();
+    const int cap = _game->nation(me).capitalTile;
+    if (cap < 0) return me < (int)_centroid.size() ? _centroid[me] : gui::Point(0, 0);
+    const gui::Point c = tileCenter(cap);
+    return gui::Point(c.x, c.y - badgeR(true) - px(9));
+}
+
 void GameCanvas::drawFrontLabels()
 {
     if (_screen == Screen::Menu) return;
     const int me = _game->humanId();
-    for (const Attack& a : _game->attacks())
+    std::vector<gui::Rect> placed;
+    // size in screen pixels, so it is readable at every zoom; attacks on me are drawn last (on top)
+    for (int pass = 0; pass < 2; ++pass)
+        for (const Attack& a : _game->attacks())
+        {
+            const bool mine = a.attacker == me;
+            if (!a.active || mine != (pass == 0) || (!mine && a.target != me)) continue;
+            gui::Point c;
+            if (a.target < 0) c = expansionPoint();
+            else
+            {
+                auto it = _frontTile.find(a.id);
+                if (it == _frontTile.end() || it->second < 0) continue;
+                const gui::Point to = tileCenter(it->second);
+                auto pos = _frontPos.emplace(a.id, to).first;       // glides after the border
+                pos->second.x += (to.x - pos->second.x) * 0.08;
+                pos->second.y += (to.y - pos->second.y) * 0.08;
+                c = pos->second;
+            }
+            const td::String num = compact(a.troops), who = mine ? td::String() : displayName(a.attacker);
+            const double numPx = mine ? 9.5 : 10, h = px(mine ? 13 : 23), icon = px(5);
+            const double w = std::max(px(9) + 2 * icon + px(0.62 * numPx) * num.length(), mine ? 0.0 : px(8) + px(5) * who.length());
+            gui::Rect box(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2);
+            for (int tries = 0; tries < 8; ++tries)         // two fronts close together: one label below the other
+            {
+                const gui::Rect* hit = nullptr;
+                for (const gui::Rect& q : placed)
+                    if (box.left < q.right && box.right > q.left && box.top < q.bottom && box.bottom > q.top) { hit = &q; break; }
+                if (!hit) break;
+                box.top = hit->bottom + px(3);
+                box.bottom = box.top + h;
+            }
+            placed.push_back(box);
+            gui::Shape::drawRect(gui::Rect(box.left + px(2), box.top + px(2), box.right + px(2), box.bottom + px(2)), 0.4f, td::ColorID::Black);
+            gui::Shape::drawRect(box, !mine ? td::ColorID::Red : a.target < 0 ? td::ColorID::MidnightBlue : pal::border(a.target), td::ColorID::White, (float)px(1.2));
+            gui::Rect line(box.left, mine ? box.top : box.top + px(10), box.right, box.bottom);
+            if (!mine) textPx(who, gui::Rect(box.left, box.top + px(1), box.right, box.top + px(11)), 8.5, true, td::ColorID::White, td::TextAlignment::Center);
+            _swordR.drawFillAtPointWithScale(td::ColorID::White, gui::Point(line.left + px(4) + icon * 0.8, (line.top + line.bottom) / 2), icon * 0.8);
+            textPx(num, gui::Rect(line.left + px(4) + 1.8 * icon, line.top, line.right - px(3), line.bottom), numPx, true, td::ColorID::White, td::TextAlignment::Center);
+        }
+}
+
+// Transparent red along the window edge, strongest at the very edge, two blinks.
+void GameCanvas::drawAlert()
+{
+    const double t = (now() - _alertT0) / ALERT_S;
+    if (t < 0 || t >= 1) return;
+    const double s = std::sin(t * 2 * 3.14159265358979), blink = s * s;     // 0 -> 1 -> 0 -> 1 -> 0
+    gui::Rect v;
+    visibleRect(v);
+    constexpr int N = 16;
+    const double d = px(5);
+    for (int i = 0; i < N; ++i)
     {
-        auto it = _frontTile.find(a.id);
-        if (!a.active || it == _frontTile.end() || it->second < 0) continue;
-        bool mine = a.attacker == me;
-        td::String s;
-        if (mine) s = shortNum(a.troops);
-        else s.format("%s %s", _game->nation(a.attacker).name.c_str(), shortNum(a.troops).c_str());
-        gui::Point c = tileCenter(it->second);
-        double w = 9 + 6.5 * s.length(), h = 14;
-        gui::Rect box(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2);
-        gui::Shape::drawRect(box, mine ? pal::fill(me) : td::ColorID::Red, td::ColorID::White, 1.5f);
-        if (_fontsOk)
-            gui::DrawableString::draw(s, box, font(2), td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
-        else
-            gui::DrawableString::draw(s, box, kFontSmall, td::ColorID::White, td::TextAlignment::Center, td::VAlignment::Center);
+        const float alpha = (float)(0.5 * blink * (1.0 - double(i) / N) * (1.0 - double(i) / N));
+        const gui::Rect o(v.left + i * d, v.top + i * d, v.right - i * d, v.bottom - i * d);
+        gui::Shape::drawRect(gui::Rect(o.left, o.top, o.right, o.top + d), alpha, td::ColorID::Red);
+        gui::Shape::drawRect(gui::Rect(o.left, o.bottom - d, o.right, o.bottom), alpha, td::ColorID::Red);
+        gui::Shape::drawRect(gui::Rect(o.left, o.top + d, o.left + d, o.bottom - d), alpha, td::ColorID::Red);
+        gui::Shape::drawRect(gui::Rect(o.right - d, o.top + d, o.right, o.bottom - d), alpha, td::ColorID::Red);
     }
 }
 
@@ -1148,42 +1412,44 @@ void GameCanvas::drawHud()
         if (a.attacker == me) mine.push_back(&a);
         else if (a.target == me) incoming.push_back(&a);
     }
+    double attacksTop = vis.bottom - px(12);
     if (!mine.empty() || !incoming.empty())
     {
-        const double W = px(360), rowH = px(30);
+        const double W = px(270), rowH = px(23);
         int rows = (int)mine.size() + (int)incoming.size();
-        double H = px(34) + rows * rowH + px(6);
+        double H = px(26) + rows * rowH + px(6);
         gui::Rect panel(vis.left + px(12), vis.bottom - px(12) - H, vis.left + px(12) + W, vis.bottom - px(12));
         panelPx(panel);
-        textPx(tr("myAttacks"), gui::Rect(panel.left + px(12), panel.top + px(6), panel.right, panel.top + px(30)), 14, true, td::ColorID::Gold);
-        double y = panel.top + px(34);
+        attacksTop = panel.top - px(8);
+        textPx(tr("myAttacks"), gui::Rect(panel.left + px(12), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, td::ColorID::Gold);
+        double y = panel.top + px(26);
         for (const Attack* a : mine)
         {
-            gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(4));
+            gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(3));
             gui::Shape::drawRect(row, 0.12f, td::ColorID::White);
             gui::Shape::drawRect(gui::Rect(row.left, row.top, row.left + px(6), row.bottom), a->target < 0 ? pal::Neutral : pal::fill(a->target));
             td::String who = a->target < 0 ? tr("expansion") : displayName(a->target);
-            s.format(a->delayTicks > 0 ? tr("attackRowMarch").c_str() : tr("attackRow").c_str(), who.c_str(), a->troops, a->tilesTaken);
-            textPx(s, gui::Rect(row.left + px(14), row.top, row.right - px(36), row.bottom), 14, true, td::ColorID::White);
-            gui::Rect x(row.right - px(28), row.top + px(2), row.right - px(2), row.bottom - px(2));
+            s.format(a->delayTicks > 0 ? tr("attackRowMarch").c_str() : tr("attackRow").c_str(), who.c_str(), compact(a->troops).c_str(), a->tilesTaken);
+            textPx(s, gui::Rect(row.left + px(14), row.top, row.right - px(28), row.bottom), 11, true, td::ColorID::White);
+            gui::Rect x(row.right - px(22), row.top + px(2), row.right - px(2), row.bottom - px(2));
             bool hv = hovered(x);
             gui::Shape::drawRect(x, hv ? td::ColorID::Red : td::ColorID::Firebrick, td::ColorID::White, hv ? 1.5f : 0.5f);
-            textPx("X", x, 14, true, td::ColorID::White, td::TextAlignment::Center);
+            textPx("X", x, 11, true, td::ColorID::White, td::TextAlignment::Center);
             _buttons.push_back({x, BtnCancelAttack + a->id});
             y += rowH;
         }
         for (const Attack* a : incoming)
         {
-            gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(4));
+            gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + rowH - px(3));
             gui::Shape::drawRect(row, 0.25f, td::ColorID::Red);
-            s.format(tr("incomingRow").c_str(), displayName(a->attacker).c_str(), a->troops, a->tilesTaken);
-            textPx(s, gui::Rect(row.left + px(10), row.top, row.right - px(6), row.bottom), 14, true, td::ColorID::White);
+            s.format(tr("incomingRow").c_str(), displayName(a->attacker).c_str(), compact(a->troops).c_str(), a->tilesTaken);
+            textPx(s, gui::Rect(row.left + px(10), row.top, row.right - px(6), row.bottom), 11, true, td::ColorID::White);
             y += rowH;
         }
     }
-    if (_debug) return;     // F1 panel takes the right side
+    drawDiplomacy(attacksTop);
 
-    // ---- leaderboard: top right (5 largest nations + me)
+    // ---- leaderboard: top left (5 largest nations + me)
     std::vector<const Nation*> order;
     int tribesAlive = 0, alive = 0;
     for (const Nation& n : _game->nations())
@@ -1193,43 +1459,30 @@ void GameCanvas::drawHud()
         if (n.alive) order.push_back(&n);
     }
     std::sort(order.begin(), order.end(), [](const Nation* a, const Nation* b) { return a->tiles > b->tiles || (a->tiles == b->tiles && a->id < b->id); });
-    const double LW = px(270), lineH = px(22);
+    const double LW = px(200), lineH = px(16);
     int shown = 0;
     bool meShown = false;
     for (size_t k = 0; k < order.size() && k < 5; ++k) { ++shown; meShown = meShown || order[k]->id == me; }
     int lines = shown + (meShown || !_game->nation(me).alive ? 0 : 1);
-    gui::Rect lb(vis.right - px(12) - LW, vis.top + px(12), vis.right - px(12), vis.top + px(12) + px(58) + lines * lineH);
+    gui::Rect lb(vis.left + px(12), vis.top + px(12), vis.left + px(12) + LW, vis.top + px(12) + px(30) + lines * lineH);
     panelPx(lb);
     s.format(tr("leaderTitle").c_str(), alive, _game->numNations(), tribesAlive);
-    textPx(s, gui::Rect(lb.left + px(12), lb.top + px(6), lb.right - px(8), lb.top + px(28)), 13, true, td::ColorID::Gold);
-    double y = lb.top + px(32);
+    textPx(s, gui::Rect(lb.left + px(10), lb.top + px(5), lb.right - px(6), lb.top + px(21)), 10, true, td::ColorID::Gold);
+    double y = lb.top + px(24);
     auto row = [&](const Nation& n, int rank)
     {
-        gui::Shape::drawRect(gui::Rect(lb.left + px(12), y + px(5), lb.left + px(24), y + px(17)), pal::fill(n.id));
+        gui::Shape::drawRect(gui::Rect(lb.left + px(10), y + px(4), lb.left + px(19), y + px(13)), pal::fill(n.id));
         s.format("%d. %s", rank, displayName(n.id).c_str());
         td::ColorID c = n.id == me ? td::ColorID::Gold : td::ColorID::White;
-        textPx(s, gui::Rect(lb.left + px(32), y, lb.right - px(76), y + lineH), 13, n.id == me, c);
+        textPx(s, gui::Rect(lb.left + px(25), y, lb.right - px(54), y + lineH), 10, n.id == me, c);
         s.format("%.1f%%", 100 * _game->landShare(n.id));
-        textPx(s, gui::Rect(lb.right - px(76), y, lb.right - px(12), y + lineH), 13, true, c, td::TextAlignment::Right);
+        textPx(s, gui::Rect(lb.right - px(54), y, lb.right - px(10), y + lineH), 10, true, c, td::TextAlignment::Right);
         y += lineH;
     };
     for (size_t k = 0; k < order.size() && k < 5; ++k) row(*order[k], (int)k + 1);
     if (!meShown && _game->nation(me).alive)
         for (size_t k = 5; k < order.size(); ++k)
             if (order[k]->id == me) row(*order[k], (int)k + 1);
-
-    // ---- event feed under the leaderboard (recent messages only)
-    double fy = lb.bottom + px(8);
-    for (const auto& f : _feed)
-    {
-        if (now() - f.t0 > 12.0) continue;
-        gui::Rect r(vis.right - px(12) - LW, fy, vis.right - px(12), fy + px(26));
-        gui::Shape::drawRect(r, 0.7f, td::ColorID::Black);
-        td::ColorID c = f.color == td::ColorID::DarkGreen ? td::ColorID::LimeGreen : f.color == td::ColorID::Gray ? td::ColorID::Silver : f.color;
-        gui::Shape::drawRect(gui::Rect(r.left, r.top, r.left + px(4), r.bottom), c);
-        textPx(f.text, gui::Rect(r.left + px(10), r.top, r.right - px(6), r.bottom), 12, true, c);
-        fy += px(30);
-    }
 }
 
 // F1: AI debug panel (A* vs BFS, Monte Carlo, goal tree) as an overlay on the right
@@ -1298,6 +1551,236 @@ void GameCanvas::drawDebugHud()
         line(s, td::ColorID::Silver);
         y += px(6);
     }
+}
+
+void GameCanvas::drawEscMenu()
+{
+    gui::Rect vis;
+    visibleRect(vis);
+    _buttons.clear();               // the HUD behind the menu is not clickable
+    gui::Shape::drawRect(vis, 0.55f, td::ColorID::Black);
+    const double cx = (vis.left + vis.right) / 2, cy = (vis.top + vis.bottom) / 2;
+    gui::Rect panel(cx - px(190), cy - px(125), cx + px(190), cy + px(125));
+    gui::Shape::drawRect(gui::Rect(panel.left + px(7), panel.top + px(7), panel.right + px(7), panel.bottom + px(7)), 0.45f, td::ColorID::Black);
+    gui::Shape::drawRect(panel, 0.96f, td::ColorID::DarkSlateGray);
+    gui::Shape::drawRect(panel, td::ColorID::Gold, 2.0f);
+    textPx(tr("paused"), gui::Rect(panel.left, panel.top + px(16), panel.right, panel.top + px(72)), 38, true, td::ColorID::Gold, td::TextAlignment::Center);
+    struct B { int id; td::String txt; bool primary; };
+    const B bs[2] = {{BtnResume, tr("resume"), true}, {BtnBackToMenu, tr("backToMenu"), false}};
+    for (int i = 0; i < 2; ++i)
+    {
+        const double y = panel.top + px(92) + i * px(68);
+        gui::Rect b(cx - px(150), y, cx + px(150), y + px(54));
+        const bool hover = hovered(b);
+        const td::ColorID fill = bs[i].primary ? (hover ? td::ColorID::Gold : td::ColorID::GoldenRod) : (hover ? td::ColorID::SlateGray : td::ColorID::DimGray);
+        gui::Shape::drawRect(b, fill, hover ? td::ColorID::White : td::ColorID::Black, hover ? 2.0f : 1.0f);
+        textPx(bs[i].txt, b, 21, true, bs[i].primary ? td::ColorID::Black : td::ColorID::White, td::TextAlignment::Center);
+        _buttons.push_back({b, bs[i].id});
+    }
+}
+
+// ------------------------------------------------------------------ round menu of a nation (right click)
+
+void GameCanvas::openRing(int nation, const gui::Point& mapPt)
+{
+    _ringNation = nation;
+    _ringPt = mapPt;
+    _ringInfo = false;
+    _ringT0 = now();
+}
+
+gui::Point GameCanvas::ringCenter() const
+{
+    gui::Rect vis;
+    visibleRect(vis);
+    const gui::Point o = mapOffset();
+    const double m = px(RING_R + 10), top = px(RING_R + 40);     // the name stands above the menu
+    auto keep = [](double v, double lo, double hi) { return hi < lo ? (lo + hi) / 2 : std::clamp(v, lo, hi); };
+    return gui::Point(keep(_ringPt.x + o.x, vis.left + m, vis.right - m), keep(_ringPt.y + o.y, vis.top + top, vis.bottom - m));
+}
+
+int GameCanvas::ringHit(const gui::Point& p) const
+{
+    if (_ringNation < 0) return RingNone;
+    const gui::Point c = ringCenter();
+    const double dx = p.x - c.x, dy = p.y - c.y, d = std::sqrt(dx * dx + dy * dy) / px(RING_R);
+    if (d > 1.0) return RingNone;
+    if (d < RING_IN) return RingClose;
+    if (std::abs(dy) >= std::abs(dx)) return dy < 0 ? RingInfo : RingLetter;
+    return dx > 0 ? RingAttackR : RingAttackL;
+}
+
+void GameCanvas::ringAction(int part)
+{
+    const int me = _game->humanId(), n = _ringNation;
+    if (part == RingClose) { closeRing(); return; }
+    if (part == RingInfo) { _ringInfo = !_ringInfo; return; }
+    if (n == me) return;                            // own nation: only info
+    if (part == RingLetter)
+    {
+        if (_game->nation(n).isTribe) { if (onMessage) onMessage(tr("msgTribeLetter")); return; }
+        if (_game->allied(me, n)) _game->breakAlliance(me, n);
+        else if (_game->offerAlliance(me, n) == Game::OfferResult::TooSoon && onMessage) onMessage(tr("msgAskLater"));
+        processEffects();
+        closeRing();
+        return;
+    }
+    // sword: the clicked tile, or the nearest tile the nation still has
+    const Map& m = _game->map();
+    const double x = _ringPt.x / TILE_PX, y = _ringPt.y / TILE_PX;
+    int best = -1;
+    double bestD = 1e18;
+    for (int i = 0; i < m.size(); ++i)
+    {
+        if (m.owner(i) != n) continue;
+        const double dx = m.xOf(i) + 0.5 - x, dy = m.yOf(i) + 0.5 - y, d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = i; }
+    }
+    attackTile(best);
+    closeRing();
+}
+
+void GameCanvas::drawRing()
+{
+    if (_ringNation < 0) return;
+    const Nation& n = _game->nation(_ringNation);
+    if (!n.alive) { closeRing(); return; }
+    const int me = _game->humanId();
+    const bool own = n.id == me, allied = !own && _game->allied(me, n.id);
+    const double in = std::min(1.0, (now() - _ringT0) / 0.12), R = px(RING_R) * (0.6 + 0.4 * in);      // pops open
+    const gui::Point c = ringCenter();
+    const int hit = ringHit(_hoverPt);
+
+    _badge.drawFillAtPointWithScale(td::ColorID::DarkSlateGray, c, R * 1.05);
+    const bool active[4] = {true, !own && !allied, !own && !n.isTribe, !own && !allied};
+    const td::ColorID hot[4] = {td::ColorID::LightSkyBlue, td::ColorID::LightCoral, allied ? td::ColorID::LightCoral : td::ColorID::LightGreen, td::ColorID::LightCoral};
+    for (int i = 0; i < 4; ++i)
+        _wedge[i].drawFillAtPointWithScale(!active[i] ? td::ColorID::DarkGray : hit == i || (i == RingInfo && _ringInfo) ? hot[i] : td::ColorID::WhiteSmoke, c, R);
+    const double d = R * 0.68, ic = R * 0.17;
+    auto ink = [&](int i) { return active[i] ? td::ColorID::DarkSlateGray : td::ColorID::Gray; };
+    // info: circle with an i
+    const gui::Point pi(c.x, c.y - d);
+    _badge.drawWireAtPointWithScale(ink(0), pi, ic);
+    gui::Shape::drawRect(gui::Rect(pi.x - ic * 0.12, pi.y - ic * 0.15, pi.x + ic * 0.12, pi.y + ic * 0.6), ink(0));
+    gui::Shape::drawRect(gui::Rect(pi.x - ic * 0.13, pi.y - ic * 0.58, pi.x + ic * 0.13, pi.y - ic * 0.32), ink(0));
+    _swordR.drawFillAtPointWithScale(ink(1), gui::Point(c.x + d, c.y), R * 0.2);
+    _swordL.drawFillAtPointWithScale(ink(3), gui::Point(c.x - d, c.y), R * 0.2);
+    const gui::Point pl(c.x, c.y + d);
+    icons::drawLetter(pl, R * 0.18, td::ColorID::White, ink(2), (float)px(1.6));
+    if (allied) icons::drawCross(pl, R * 0.15, td::ColorID::Red, (float)px(2.5));      // breaks the alliance
+    // close
+    _badge.drawFillAtPointWithScale(hit == RingClose ? td::ColorID::White : td::ColorID::Silver, c, R * 0.29);
+    icons::drawCross(c, R * 0.09, td::ColorID::DimGray, (float)px(1.8));
+
+    // name, and what the slice under the cursor does
+    td::String s;
+    if (hit == RingInfo) s = tr("ringInfo");
+    else if ((hit == RingAttackL || hit == RingAttackR) && active[1]) s.format(tr("ringAttack").c_str(), (int)std::lround(_attackShare * 100));
+    else if (hit == RingLetter && active[2]) s = allied ? tr("ringBreak") : tr("ringAlly");
+    else s = displayName(n.id);
+    const gui::Rect cap(c.x - px(85), c.y - px(RING_R + 32), c.x + px(85), c.y - px(RING_R + 10));
+    gui::Shape::drawRect(cap, 0.85f, td::ColorID::Black);
+    textPx(s, cap, 12, true, allied ? td::ColorID::LightGreen : td::ColorID::White, td::TextAlignment::Center);
+
+    if (!_ringInfo) return;
+    // info card beside the menu
+    gui::Rect vis;
+    visibleRect(vis);
+    struct Row { td::String name, value; };
+    std::vector<Row> rows = {{tr("infoTroops"), compact(n.troops)}, {tr("infoCap"), compact(_game->troopCap(n.id))}};
+    td::String v;
+    v.format("%d", n.cities);
+    rows.push_back({tr("infoCities"), v});
+    v.format("%d", n.factories);
+    rows.push_back({tr("infoFactories"), v});
+    const double W = px(190), rowH = px(20), H = px(34) + rows.size() * rowH + px(6);
+    // menu in the right half of the window: card on its left side, otherwise on its right side
+    double left = c.x > (vis.left + vis.right) / 2 ? c.x - px(RING_R + 12) - W : c.x + px(RING_R + 12);
+    left = std::clamp(left, vis.left + px(6), std::max(vis.left + px(6), vis.right - W - px(6)));
+    const double top = std::clamp(c.y - H / 2, vis.top + px(6), std::max(vis.top + px(6), vis.bottom - H - px(6)));
+    const gui::Rect card(left, top, left + W, top + H);
+    gui::Shape::drawRect(card, 0.88f, td::ColorID::Black);
+    gui::Shape::drawRect(card, td::ColorID::DimGray, 1.0f);
+    gui::Shape::drawRect(gui::Rect(card.left, card.top, card.right, card.top + px(3)), pal::fill(n.id));
+    textPx(displayName(n.id), gui::Rect(card.left + px(10), card.top + px(7), card.right - px(10), card.top + px(29)), 14, true, td::ColorID::Gold);
+    double y = card.top + px(32);
+    for (const Row& w : rows)
+    {
+        textPx(w.name, gui::Rect(card.left + px(10), y, card.right - px(60), y + rowH), 12, false, td::ColorID::Silver);
+        textPx(w.value, gui::Rect(card.right - px(80), y, card.right - px(10), y + rowH), 12, true, td::ColorID::White, td::TextAlignment::Right);
+        y += rowH;
+    }
+}
+
+// ------------------------------------------------------------------ letters and alliances (bottom left, above the attacks)
+
+void GameCanvas::addDipMsg(const char* trId, int nation, td::ColorID c)
+{
+    td::String s;
+    s.format(tr(trId).c_str(), displayName(nation).c_str());
+    _dipMsgs.push_back({s, c, now()});
+    if (_dipMsgs.size() > 4) _dipMsgs.erase(_dipMsgs.begin());
+}
+
+void GameCanvas::drawDiplomacy(double bottom)
+{
+    const int me = _game->humanId();
+    const double perSec = 1000.0 / cfg::TICK_MS;
+    const double t = now();
+    _dipMsgs.erase(std::remove_if(_dipMsgs.begin(), _dipMsgs.end(), [t](const DipMsg& m) { return t - m.t0 > 5.0; }), _dipMsgs.end());
+    std::vector<Game::Offer> in, out;
+    for (const Game::Offer& o : _game->offers())
+        if (o.to == me) in.push_back(o);
+        else if (o.from == me) out.push_back(o);
+    std::vector<Game::Alliance> al;
+    for (const Game::Alliance& a : _game->alliances())
+        if (a.a == me || a.b == me) al.push_back(a);
+    if (in.empty() && out.empty() && al.empty() && _dipMsgs.empty()) return;
+
+    gui::Rect vis;
+    visibleRect(vis);
+    const double W = px(270), inH = px(32), rowH = px(21);
+    const double H = px(26) + in.size() * inH + (out.size() + al.size() + _dipMsgs.size()) * rowH + px(5);
+    const gui::Rect panel(vis.left + px(12), bottom - H, vis.left + px(12) + W, bottom);
+    panelPx(panel, in.empty() ? td::ColorID::SeaGreen : td::ColorID::LimeGreen);
+    textPx(tr("dipTitle"), gui::Rect(panel.left + px(12), panel.top + px(5), panel.right, panel.top + px(23)), 11, true, td::ColorID::LightGreen);
+    double y = panel.top + px(26);
+    td::String s;
+    for (const Game::Offer& o : in)         // a letter for me: accept or refuse
+    {
+        const gui::Rect row(panel.left + px(8), y, panel.right - px(8), y + inH - px(3));
+        gui::Shape::drawRect(row, 0.16f, td::ColorID::LightGreen);
+        gui::Shape::drawRect(gui::Rect(row.left, row.top, row.left + px(6), row.bottom), pal::fill(o.from));
+        const double cy = (row.top + row.bottom) / 2;
+        icons::drawLetter(gui::Point(row.left + px(21), cy), px(9), td::ColorID::White, td::ColorID::DarkSlateGray, (float)px(1.2));
+        s.format(tr("dipAsks").c_str(), displayName(o.from).c_str());
+        textPx(s, gui::Rect(row.left + px(37), row.top, row.right - px(62), row.bottom), 11, true, td::ColorID::White);
+        // time left for the answer
+        const double f = std::clamp(double(o.expires - _game->tickCount()) / cfg::OFFER_TICKS, 0.0, 1.0);
+        gui::Shape::drawRect(gui::Rect(row.left + px(6), row.bottom - px(2), row.left + px(6) + f * (row.width() - px(6)), row.bottom), td::ColorID::LimeGreen);
+        const gui::Rect yes(row.right - px(56), row.top + px(3), row.right - px(31), row.bottom - px(4));
+        const gui::Rect no(row.right - px(27), row.top + px(3), row.right - px(2), row.bottom - px(4));
+        gui::Shape::drawRect(yes, hovered(yes) ? td::ColorID::LimeGreen : td::ColorID::SeaGreen, td::ColorID::White, hovered(yes) ? 1.5f : 0.5f);
+        gui::Shape::drawRect(no, hovered(no) ? td::ColorID::Red : td::ColorID::Firebrick, td::ColorID::White, hovered(no) ? 1.5f : 0.5f);
+        icons::drawCheck(gui::Point((yes.left + yes.right) / 2, (yes.top + yes.bottom) / 2), px(6), td::ColorID::White, (float)px(2));
+        icons::drawCross(gui::Point((no.left + no.right) / 2, (no.top + no.bottom) / 2), px(5), td::ColorID::White, (float)px(2));
+        _buttons.push_back({yes, BtnAcceptOffer + o.from});
+        _buttons.push_back({no, BtnRefuseOffer + o.from});
+        y += inH;
+    }
+    auto line = [&](const td::String& txt, td::ColorID c)
+    {
+        textPx(txt, gui::Rect(panel.left + px(14), y, panel.right - px(10), y + rowH), 11, true, c);
+        y += rowH;
+    };
+    for (const Game::Offer& o : out) { s.format(tr("dipWaiting").c_str(), displayName(o.to).c_str()); line(s, td::ColorID::Silver); }
+    for (const Game::Alliance& a : al)
+    {
+        const int sec = (int)std::ceil(std::max(0L, a.until - _game->tickCount()) / perSec);
+        s.format(tr("dipAlly").c_str(), displayName(a.a == me ? a.b : a.a).c_str(), sec / 60, sec % 60);
+        line(s, td::ColorID::White);
+    }
+    for (const DipMsg& m : _dipMsgs) line(m.text, m.color);
 }
 
 void GameCanvas::drawOverOverlay()
@@ -1370,10 +1853,19 @@ void GameCanvas::onPrimaryButtonReleased(const gui::InputDevice&)
 
 void GameCanvas::handleClick(const gui::Point& p)
 {
+    if (_ringNation >= 0 && _screen == Screen::Playing && !_escMenu)    // the round menu is on top of everything
+    {
+        const int part = ringHit(p);
+        if (part == RingNone) closeRing();      // a click beside it only closes it
+        else ringAction(part);
+        reDraw();
+        return;
+    }
     for (auto& [r, id] : _buttons)
         if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom)
         {
             if (id == BtnBackToMenu) showMenu();
+            else if (id == BtnResume) setEscMenu(false);
             else if (id >= BtnDiffEasy && id <= BtnDiffHard)
             {
                 _difficulty = (cfg::Difficulty)(id - BtnDiffEasy);
@@ -1389,11 +1881,13 @@ void GameCanvas::handleClick(const gui::Point& p)
                 reDraw();
             }
             else if (id >= BtnCancelAttack) cancelAttack(id - BtnCancelAttack);
+            else if (id >= BtnRefuseOffer) { _game->answerOffer(id - BtnRefuseOffer, _game->humanId(), false); reDraw(); }
+            else if (id >= BtnAcceptOffer) { _game->answerOffer(id - BtnAcceptOffer, _game->humanId(), true); processEffects(); reDraw(); }
             else if (onMenuButton) onMenuButton(id);
             return;
         }
     if (_screen == Screen::Menu && _nameFocus) { _nameFocus = false; reDraw(); }
-    if (_screen != Screen::Playing) return;
+    if (_screen != Screen::Playing || _escMenu) return;     // Esc menu: only its buttons react
     for (const gui::Rect& r : _overlayRects)          // HUD panel, not the map
         if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return;
 
@@ -1406,7 +1900,7 @@ void GameCanvas::handleClick(const gui::Point& p)
         {
             refreshRows(false);
             _flashes.clear();
-            addFeed(tr("feedStart"), td::ColorID::DarkGreen);
+            zoomToStart();
             if (onUpdate) onUpdate();
         }
         else if (onMessage) onMessage(tr("msgBadSpawn"));
@@ -1422,9 +1916,19 @@ void GameCanvas::handleClick(const gui::Point& p)
         }
         return;
     }
+    attackTile(t);
+}
+
+void GameCanvas::attackTile(int t)
+{
     const Map& m = _game->map();
     int me = _game->humanId();
-    if (!m.isLand(t) || m.owner(t) == me) return;
+    if (t < 0 || !m.isLand(t) || m.owner(t) == me) return;
+    if (m.owner(t) >= 0 && _game->allied(me, m.owner(t)))
+    {
+        if (onMessage) onMessage(tr("msgAlly"));
+        return;
+    }
     // Clicking ANY tile of a neutral area / enemy nation that borders me attacks along the
     // whole shared border (the clicked tile is only shown as the attack marker).
     if (_game->issueAttack(me, t, _attackShare) < 0 && onMessage)
@@ -1439,15 +1943,26 @@ void GameCanvas::handleClick(const gui::Point& p)
     }
 }
 
-void GameCanvas::onSecondaryButtonPressed(const gui::InputDevice&)
+void GameCanvas::onSecondaryButtonPressed(const gui::InputDevice& inputDevice)
 {
-    // right click cancels shop placement
+    // right click cancels shop placement ...
     if (_placing != Building::None)
     {
         _placing = Building::None;
         if (onUpdate) onUpdate();
         reDraw();
+        return;
     }
+    // ... otherwise it opens the round menu of the nation under the cursor
+    if (_screen != Screen::Playing || _escMenu || _game->awaitingSpawn()) return;
+    closeRing();
+    reDraw();
+    const gui::Point p = inputDevice.getModelPoint();
+    for (const gui::Rect& r : _overlayRects)
+        if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return;
+    const gui::Point o = mapOffset(), mp(p.x - o.x, p.y - o.y);
+    const int t = tileAt(mp);
+    if (t >= 0 && _game->map().isLand(t) && _game->map().owner(t) >= 0) openRing(_game->map().owner(t), mp);
 }
 
 // Cursor shape over overlays: finger over buttons, a drawn I-beam over the name box.
@@ -1460,6 +1975,7 @@ void GameCanvas::updateCursor()
             if (id == BtnNameBox) beam = true;
             else finger = true;
         }
+    if (_ringNation >= 0 && ringHit(_hoverPt) != RingNone) finger = true;
     gui::Cursor::Type want = beam ? gui::Cursor::Type::Invisible : finger ? gui::Cursor::Type::Finger : gui::Cursor::Type::Default;
     if (want != _cursor)
     {
@@ -1475,6 +1991,7 @@ void GameCanvas::onCursorMoved(const gui::InputDevice& inputDevice)
     updateCursor();
     gui::Point o = mapOffset();
     int t = tileAt(gui::Point(_hoverPt.x - o.x, _hoverPt.y - o.y));
+    if (_escMenu || (_ringNation >= 0 && _paused)) reDraw();         // button highlight (the game does not redraw while paused)
     if (t != _hoverTile)
     {
         _hoverTile = t;
@@ -1485,6 +2002,7 @@ void GameCanvas::onCursorMoved(const gui::InputDevice& inputDevice)
 bool GameCanvas::onZoom(const gui::InputDevice& inputDevice)
 {
     _userZoomed = true;
+    _zoomT0 = 0;
     double s = std::clamp(getScale() * inputDevice.getScale(), 0.2, 8.0);
     scaleToPoint(s, inputDevice.getModelPoint());
     handleModelSizeChanged();
@@ -1499,6 +2017,7 @@ bool GameCanvas::onScroll(const gui::InputDevice& inputDevice)
     double dy = inputDevice.getScrollDelta().y;
     if (dy == 0) return false;
     _userZoomed = true;
+    _zoomT0 = 0;
     double s = std::clamp(getScale() * std::pow(1.1, dy > 0 ? 1.0 : -1.0), 0.2, 8.0);
     scaleToPoint(s, inputDevice.getModelPoint());
     handleModelSizeChanged();
@@ -1564,13 +2083,19 @@ bool GameCanvas::onKeyPressed(const gui::Key& key)
         }
         return gui::Canvas::onKeyPressed(key);
     }
+    if (_escMenu)       // Esc or Enter: back to the game; other keys do nothing
+    {
+        if (key.isEnter() || (key.isVirtual() && key.getVirtual() == gui::Key::Virtual::Esc)) setEscMenu(false);
+        return true;
+    }
     if (key.isVirtual())
     {
         switch (key.getVirtual())
         {
         case gui::Key::Virtual::Esc:
-            if (_placing != Building::None) { _placing = Building::None; if (onUpdate) onUpdate(); reDraw(); }
-            else togglePause();
+            if (_ringNation >= 0) { closeRing(); reDraw(); }
+            else if (_placing != Building::None) { _placing = Building::None; if (onUpdate) onUpdate(); reDraw(); }
+            else setEscMenu(true);
             return true;
         case gui::Key::Virtual::F1: toggleDebug(); return true;
         case gui::Key::Virtual::F2: toggleRegions(); return true;

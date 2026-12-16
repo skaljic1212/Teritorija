@@ -11,6 +11,9 @@ only the [natID](https://github.com/idzafic) framework (natGUI, plus dataProvide
 - Choose where you start, then expand and attack, sending 10/25/50/75% of your army
 - Capture speed depends on the troop ratio, and attacking armies lose troops while they fight
 - Buildings: City, Factory and Shield (with a shield, the enemy needs twice as many troops)
+- Cities raise the troop limit and income, factories raise income; captured ones work for you
+- Right-click a nation for a round menu: info, attack or offer an alliance; bots can ask you for an alliance too
+- The window edge blinks red when a nation attacks you
 - Three difficulty levels: Easy, Normal and Hard
 - A leaderboard (SQLite), the interface in Bosnian and English, and a built-in "How to play" manual
 
@@ -19,6 +22,8 @@ only the [natID](https://github.com/idzafic) framework (natGUI, plus dataProvide
 - **A\*** and **BFS** over a graph of map regions, used for routes and reinforcements (both are compared in the F1 debug view)
 - **Monte Carlo** simulation of battles to estimate the chance of success and the expected losses
 - Three personalities (aggressive, economic, cautious) and a softmax choice between actions
+- Alliance decisions from a utility score (strength, threats, land share, broken alliances)
+- Human-like reaction times: bots decide about once a second and need a moment to buy
 
 ## Build
 You need Xcode (macOS), CMake and the natID SDK in `~/natID.SDK`.
@@ -37,8 +42,8 @@ open ~/natID.RAMDisk/Out/Teritorija/Release/teritorija.app --args -devResPath=$P
 - `tests/` – console tests for `core`
 
 ## Controls
-Mouse wheel / pinch: zoom · hold left click: move the map · click: attack or expand · 1/2/3: City/Factory/Shield ·
-Esc: pause · S: speed · C: cancel all attacks · F1: AI debug
+Mouse wheel / pinch: zoom · hold left click: move the map · click: attack or expand · right click: nation menu · 1/2/3: City/Factory/Shield ·
+Esc: game menu · S: speed · C: cancel all attacks · F1: AI debug
 
 ## Credits
 The border of Bosnia and Herzegovina comes from [geoBoundaries](https://www.geoboundaries.org) (gbOpen ADM0, CC BY 4.0).

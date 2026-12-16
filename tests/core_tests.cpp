@@ -96,6 +96,15 @@ static void testMapGeneration()
             CHECK(n.tiles == cfg::START_TILES);
             CHECK(n.capitalTile >= 0 && m.tile(n.capitalTile).building == Building::City);
             CHECK(n.cities == 1);
+            // the start is a roughly round area around the capital: nothing far out, the middle is full
+            int x0 = m.xOf(n.capitalTile), y0 = m.yOf(n.capitalTile), middle = 0;
+            for (int i = 0; i < m.size(); ++i)
+            {
+                int dx = m.xOf(i) - x0, dy = m.yOf(i) - y0, d2 = dx * dx + dy * dy;
+                if (m.owner(i) == n.id) CHECK(d2 <= 36);
+                middle += m.owner(i) == n.id && d2 <= 10;
+            }
+            CHECK(middle == 37);        // all tiles with dx^2 + dy^2 <= 10
         }
     }
     std::printf("[1] Map generation: 30 seeds connected, %d..%d separate lakes, regions cover all land\n",
@@ -224,17 +233,18 @@ static void testMonteCarlo()
 {
     // A single enemy tile with A = D gives the same probability as the formula when the
     // attack can afford only one battle: compare against a direct estimate.
+    const double U = cfg::TROOP_UNIT;
     Rng rng(5);
-    std::vector<mc::Step> steps(10, mc::Step{3.0, 1.0});
+    std::vector<mc::Step> steps(10, mc::Step{3.0 * U, 1.0});
     for (int i = 0; i < 10; ++i) steps.push_back(mc::Step{-1, 1});
     auto t0 = std::chrono::steady_clock::now();
-    mc::Result small = mc::simulate(steps, 30, 6, 2000, rng);
-    mc::Result big = mc::simulate(steps, 300, 6, 2000, rng);
+    mc::Result small = mc::simulate(steps, 30 * U, 1, 2000, rng);
+    mc::Result big = mc::simulate(steps, 300 * U, 1, 2000, rng);
     double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / (4000.0 * steps.size());
     CHECK(big.pSuccess > small.pSuccess);           // more troops -> more likely to succeed
     CHECK(big.pSuccess > 0.95);
-    CHECK(small.expectedLoss <= 30 + 1e-9);
-    std::printf("[+] Monte Carlo: P(success) 30 troops %.2f, 300 troops %.2f; ~%.0f ns per simulated tile-step "
+    CHECK(small.expectedLoss <= 30 * U + 1e-9);
+    std::printf("[+] Monte Carlo: P(success) 30 units %.2f, 300 units %.2f; ~%.0f ns per simulated tile-step "
                 "(MC_WORK_BUDGET %ld steps ~ %.1f ms)\n", small.pSuccess, big.pSuccess, ns,
                 cfg::MC_WORK_BUDGET, cfg::MC_WORK_BUDGET * ns / 1e6);
 }
@@ -314,12 +324,12 @@ static void testBattleProbability()
         if (r.taken)
         {
             ++wins;
-            CHECK(r.attackerLoss >= 0.5 * D && r.attackerLoss <= 1.0 * D);
+            CHECK(r.attackerLoss >= cfg::WIN_LOSS_MIN * D && r.attackerLoss <= cfg::WIN_LOSS_MAX * D);
             CHECK(r.defenderLoss == 0);
         }
         else
         {
-            CHECK(r.attackerLoss >= 1.0 * D && r.attackerLoss <= 1.5 * D);
+            CHECK(r.attackerLoss >= cfg::FAIL_LOSS_MIN * D && r.attackerLoss <= cfg::FAIL_LOSS_MAX * D);
             CHECK(r.defenderLoss >= 0.2 * A && r.defenderLoss <= 0.5 * A);
         }
     }
@@ -405,9 +415,116 @@ static void testRules()
     for (int i = 0; i < 200; ++i) g.tick();
     CHECK(me.troops <= g.troopCap(0) + 1e-9);
     CHECK(me.gold > 0);
+    // troop formulas: start 40 % of the cap = 10k, cap = 25k + 25k per city level + 5 per tile above the start area, growth per tick
+    {
+        Game f(5, 0);
+        const Nation& n = f.nation(0);
+        CHECK(n.troops == 10000 && f.nation(1).troops == 8000);
+        CHECK(Game(5, 0, cfg::NUM_NATIONS, cfg::MAP_W, cfg::MAP_H, cfg::NUM_TRIBES, true, cfg::Difficulty::Easy).nation(1).troops == 7000);
+        CHECK(Game(5, 0, cfg::NUM_NATIONS, cfg::MAP_W, cfg::MAP_H, cfg::NUM_TRIBES, true, cfg::Difficulty::Hard).nation(1).troops == 12000);
+        const double cap = 25000;
+        CHECK(std::abs(f.troopCap(0) - cap) < 1e-6 && std::abs(f.troopCap(1) - 20000) < 1e-6);
+        f.nationMut(0).troops = cap;
+        CHECK(std::abs(f.growthPerTick(0)) < 1e-6);     // full: no growth
+        f.nationMut(0).troops = 10000;
+        const double grow = (10 + std::pow(10000.0, 0.73) / 4) * (1 - 10000.0 / cap);
+        CHECK(std::abs(f.growthPerTick(0) - grow) < 1e-6);
+        f.setBotsEnabled(false);
+        f.tick();
+        CHECK(std::abs(n.troops - 10000 - grow) < 1e-6);
+        f.nationMut(0).cities = 3;              // capital + 2 levels
+        CHECK(std::abs(f.troopCap(0) - cap - 50000) < 1e-6);
+        f.nationMut(0).tiles += 1000;
+        CHECK(std::abs(f.troopCap(0) - cap - 55000) < 1e-6);
+        std::printf("[+] Troops: start 10000, cap %.0f, growth at 10k +%.0f per tick\n", cap, grow);
+    }
+
+    // a nation beaten down to a few tiles can be finished off: 2.5k troops kill 2k on 40 tiles, and it regrows slowly
+    for (int seed = 1; seed <= 5; ++seed)
+    {
+        Game f(seed, 0);
+        f.setBotsEnabled(false);
+        const Map& m = f.map();
+        const int c = f.nation(1).capitalTile;
+        std::vector<std::pair<int, int>> near;
+        for (int i = 0; i < m.size(); ++i)
+        {
+            const int dx = m.xOf(i) - m.xOf(c), dy = m.yOf(i) - m.yOf(c);
+            if (m.isLand(i) && dx * dx + dy * dy <= 144) near.push_back({dx * dx + dy * dy, i});
+        }
+        std::sort(near.begin(), near.end());
+        for (size_t k = near.size(); k-- > 0;) f.setOwner(near[k].second, k < 40 ? 1 : 0);
+        f.nationMut(1).troops = 2000;
+        const double full = (10 + std::pow(2000.0, 0.73) / 4) * (1 - 2000.0 / f.troopCap(1)) * cfg::BOT_GROWTH[1];     // Normal: bots grow slower
+        CHECK(std::abs(f.growthPerTick(1) - full * 40 / cfg::START_TILES) < 1e-6);
+        f.nationMut(0).troops = 2500;
+        CHECK(f.issueAttack(0, near[39].second, 1.0) > 0);
+        for (int t = 0; t < 100 && f.nation(1).alive; ++t) f.tick();
+        CHECK(!f.nation(1).alive);
+    }
+
+    // alliances: the bot answers the letter, allies cannot attack each other, the alliance ends by itself or is broken
+    {
+        int yes = 0, no = 0;
+        for (int seed = 1; seed <= 12; ++seed)
+        {
+            Game f(seed, 0);
+            for (int t = 0; t < 50; ++t) f.tick();
+            CHECK(f.offerAlliance(0, f.numNations()) == Game::OfferResult::NotPossible);     // tribe
+            CHECK(f.offerAlliance(0, 0) == Game::OfferResult::NotPossible);
+            CHECK(f.offerAlliance(0, 1) == Game::OfferResult::Sent);
+            CHECK(f.offerAlliance(0, 1) == Game::OfferResult::Waiting);
+            for (int t = 0; t < 30; ++t) f.tick();
+            CHECK(f.offers().empty());
+            if (!f.allied(0, 1)) { ++no; CHECK(f.offerAlliance(0, 1) == Game::OfferResult::TooSoon); continue; }
+            ++yes;
+            CHECK(f.allied(1, 0) && f.allies(0) == 1 && f.offerAlliance(0, 1) == Game::OfferResult::AlreadyAllied);
+            for (int i = 0; i < f.map().size(); ++i)            // make them neighbours
+                if (f.map().isLand(i) && f.map().owner(i) != 1 && f.map().touchesOwner(i, 1)) { f.setOwner(i, 0); break; }
+            f.nationMut(0).troops = 5000;
+            CHECK(f.issueAttack(0, f.nation(1).capitalTile, 0.5) == -1);
+            for (int t = 0; t < 300; ++t)
+            {
+                f.tick();
+                for (const Attack& a : f.attacks()) CHECK(!(a.active && a.attacker == 1 && a.target == 0));
+            }
+            if (f.allied(0, 1) && f.nation(0).alive)
+            {
+                f.breakAlliance(0, 1);
+                CHECK(!f.allied(0, 1) && f.nation(0).betrayals == 1);
+            }
+        }
+        CHECK(yes > 0);
+        std::printf("[+] Alliances: bots said yes %d times, no %d times\n", yes, no);
+
+        Game f(3, 0);                                           // bots send letters to the player; saying yes works
+        int letters = 0;
+        for (int t = 0; t < 1500 && f.state() == Game::State::Running; ++t)
+        {
+            f.tick();
+            const std::vector<Game::Offer> open = f.offers();
+            for (const Game::Offer& o : open)
+                if (o.to == 0) { ++letters; CHECK(f.answerOffer(o.from, 0, true) && f.allied(o.from, 0)); }
+        }
+        std::printf("    letters to a passive player in %ld ticks: %d\n", f.tickCount(), letters);
+    }
+
+    // bots need a moment to buy: never in the first 2 s after the gold is there (Normal), but they do buy
+    {
+        Game f(5, -1);
+        for (int n = 0; n < f.numNations(); ++n) f.nationMut(n).gold = 130000;
+        int early = 0, later = 0;
+        for (int t = 1; t <= 150; ++t)
+        {
+            f.tick();
+            if (t == cfg::BOT_BUY_DELAY_MIN[1] / 2 - 1) early = (int)f.pendingBuilds().size();
+            later = std::max(later, (int)f.pendingBuilds().size());
+        }
+        CHECK(early == 0 && later > 0);
+    }
 
     // building: not on border, not on the capital, needs gold
-    g.nationMut(0).gold = 10000;
+    g.nationMut(0).gold = 10000000;
     int interior = -1, border = -1;
     for (int i = 0; i < g.map().size(); ++i)
     {
@@ -420,8 +537,8 @@ static void testRules()
     CHECK(!g.canBuild(0, me.capitalTile, Building::Factory));
     int cities = me.cities;
     CHECK(g.build(0, interior, Building::Factory));
-    CHECK(me.gold == 10000 - cfg::FACTORY_COST);                 // paid at once
-    CHECK(me.factories == 0 && g.underConstruction(interior));   // ... finished 0.5 s later
+    CHECK(me.gold == 10000000 - 125000);                 // paid at once
+    CHECK(me.factories == 0 && g.underConstruction(interior));   // ... finished 2.5 s later
     CHECK(!g.canBuild(0, interior, Building::City));
     for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
     CHECK(me.factories == 1 && me.cities == cities && !g.underConstruction(interior));
@@ -430,10 +547,25 @@ static void testRules()
     CHECK(g.build(0, interior, Building::Factory));
     for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
     CHECK(me.factories == 2 && g.map().tile(interior).level == 2);
-    // prices of cities and factories stop at BUILD_COST_MAX (30k)
+    // price ladder 125k, 250k, 500k, 1M, 1M (the free capital does not count); income = base + factories + cities
+    {
+        const int c0 = me.cities, f0 = me.factories, want[5] = {125000, 250000, 500000, 1000000, 1000000};
+        for (int k = 0; k < 5; ++k)
+        {
+            g.nationMut(0).cities = 1 + k; g.nationMut(0).factories = k;
+            CHECK(g.buildCost(0, Building::City) == want[k] && g.buildCost(0, Building::Factory) == want[k]);
+            CHECK(g.goldPerTick(0) * 1000 / cfg::TICK_MS == 1000 + 1000 * k + 1000 * k);      // k factories + k cities (+ the capital)
+        }
+        g.nationMut(0).cities = c0; g.nationMut(0).factories = f0;
+        const int tiles = me.tiles, inc = g.goldPerTick(0);
+        g.nationMut(0).tiles = tiles * 10;
+        CHECK(g.goldPerTick(0) == inc);         // land does not matter
+        g.nationMut(0).tiles = tiles;
+    }
+    // ... and never more than the last step
     int savedC = me.cities, savedF = me.factories;
     g.nationMut(0).cities = 500; g.nationMut(0).factories = 500;
-    CHECK(g.buildCost(0, Building::City) == cfg::BUILD_COST_MAX && g.buildCost(0, Building::Factory) == cfg::BUILD_COST_MAX);
+    CHECK(g.buildCost(0, Building::City) == 1000000 && g.buildCost(0, Building::Factory) == 1000000);
     g.nationMut(0).cities = savedC; g.nationMut(0).factories = savedF;
 
     // attack on a neutral tile next to the border conquers land
@@ -514,7 +646,7 @@ static void testTribes()
     CHECK(h.issueAttack(0, last, 0.5) > 0);
     for (int k = 0; k < 5; ++k) h.tick();
     CHECK(!h.nation(t0).alive);
-    CHECK(h.nation(0).gold - gold >= cfg::TRIBE_TILE_GOLD + 500);
+    CHECK(h.nation(0).gold - gold >= cfg::ENEMY_TILE_GOLD + 500);
     CHECK(h.nation(t0).gold == 0);
     std::printf("[+] Tribes: %d tribes expand %d -> %d tiles, never attack nations, conquest pays +%d gold\n",
                 g.numTribes(), before, after, h.nation(0).gold - gold);
@@ -540,21 +672,21 @@ static void testShieldsAndSpeed()
     CHECK(std::abs(g.captureSpeed(a, t1) - cfg::SPEED_MIN) < 1e-9);
 
     // a shield (allowed on the border, cheaper, price grows) doubles the needed ratio around it
-    g.nationMut(1).gold = 100000;
+    g.nationMut(1).gold = 1000000;
     int border = -1;
     for (int i = 0; i < m.size() && border < 0; ++i)
         if (m.owner(i) == 1 && m.isBorder(i) && m.tile(i).building == Building::None) border = i;
     CHECK(border >= 0);
-    CHECK(g.buildCost(1, Building::Shield) == 400);              // own price ladder 400 .. 1000
+    CHECK(g.buildCost(1, Building::Shield) == 50000);            // own price ladder 50k .. 250k
     CHECK(g.build(1, border, Building::Shield));
-    CHECK(g.buildCost(1, Building::Shield) == 600);              // under construction counts already
+    CHECK(g.buildCost(1, Building::Shield) == 100000);              // under construction counts already
     for (int i = 0; i < cfg::BUILD_DELAY_TICKS; ++i) g.tick();
     CHECK(g.nation(1).shields == 1);
     CHECK(g.shieldFactor(border, 1) == cfg::SHIELD_SPEED_DIV);
     g.nationMut(1).shields = 3;
-    CHECK(g.buildCost(1, Building::Shield) == 1000);
+    CHECK(g.buildCost(1, Building::Shield) == 200000);
     g.nationMut(1).shields = 7;
-    CHECK(g.buildCost(1, Building::Shield) == cfg::SHIELD_COST_MAX);  // never more than 1000
+    CHECK(g.buildCost(1, Building::Shield) == cfg::SHIELD_COST_MAX);  // never more than 250k
     g.nationMut(1).shields = 1;
     // speed of 20k in the open (troops changed during the build ticks)
     s2 = std::clamp(20000.0 / std::max(1.0, g.nation(1).troops) / cfg::RATIO_FULL_SPEED, cfg::SPEED_MIN, 1.0);
@@ -622,7 +754,7 @@ static void testEvents()
 }
 
 // Difficulty: the same autopilot player (aggressive bot, player's growth, normal think rate)
-// against Easy / Normal / Hard bots. Harder AI must leave the player less land and win less.
+// against Easy / Normal / Hard bots (equally smart, different starting troops).
 static void testDifficulty(int SEEDS = 4)
 {
     const int MAX_TICKS = 9000;     // 15 min
@@ -630,6 +762,7 @@ static void testDifficulty(int SEEDS = 4)
     double avgLand[3] = {0, 0, 0}, avgPeak[3] = {0, 0, 0};
     int wins[3] = {0, 0, 0}, survived[3] = {0, 0, 0};
     double lifeMin[3] = {0, 0, 0}, attacksPerMin[3] = {0, 0, 0};
+    double fair[3] = {0, 0, 0};     // attacks the player would get if every bot chose equally among its neighbours
     double atPlayer[3] = {0, 0, 0}, atNations[3] = {0, 0, 0}, pileSum[3] = {0, 0, 0}, pileN[3] = {0, 0, 0};
     for (int d = 0; d < 3; ++d)
     {
@@ -657,6 +790,16 @@ static void testDifficulty(int SEEDS = 4)
                         !g.nation(a.target).isTribe && a.tilesTaken == 0 && a.troops == a.committed)
                     {
                         atNations[d] += 1;
+                        std::vector<int> front;
+                        int neighbours = 0;
+                        for (int n = 0; n < g.numNations(); ++n)
+                        {
+                            if (n == a.attacker || !g.nation(n).alive) continue;
+                            battle::frontier(g.map(), a.attacker, n, front);
+                            neighbours += !front.empty();
+                            if (n == 0 && front.empty()) { neighbours = 0; break; }     // the player is out of its reach
+                        }
+                        if (neighbours > 0) fair[d] += 1.0 / neighbours;
                         if (a.target == 0) atPlayer[d] += 1;
                     }
                 if (t < 3000)       // AI attacks and expansions launched in the first 5 minutes
@@ -676,16 +819,14 @@ static void testDifficulty(int SEEDS = 4)
             survived[d] += g.nation(0).alive;
             lifeMin[d] += life * cfg::TICK_MS / 60000.0 / SEEDS;
         }
-        std::printf("    %-6s: AI attacks %.0f/min, aimed at player %.0f%% (1 of %d nations), bots on player at once %.2f\n"
+        std::printf("    %-6s: AI attacks %.0f/min, aimed at player %.0f%% (equal share would be %.0f%%), bots on player at once %.2f\n"
                     "            player wins %d/%d, alive %d/%d, survives %.1f min, peak land %.1f%%\n", names[d],
-                    attacksPerMin[d], atNations[d] > 0 ? 100 * atPlayer[d] / atNations[d] : 0.0, cfg::NUM_NATIONS,
+                    attacksPerMin[d], atNations[d] > 0 ? 100 * atPlayer[d] / atNations[d] : 0.0, atNations[d] > 0 ? 100 * fair[d] / atNations[d] : 0.0,
                     pileN[d] > 0 ? pileSum[d] / pileN[d] : 0.0, wins[d], SEEDS, survived[d], SEEDS, lifeMin[d], 100 * avgPeak[d]);
     }
-    CHECK(avgPeak[0] >= avgPeak[2]);     // the player does at least as well on easy as on hard
-    CHECK(lifeMin[0] >= lifeMin[2]);     // and survives at least as long
-    CHECK(lifeMin[0] >= lifeMin[1] && lifeMin[1] >= lifeMin[2]);   // harder level: the player falls sooner
-    CHECK(atNations[1] == 0 || atPlayer[1] / atNations[1] < 3.0 / cfg::NUM_NATIONS);   // no ganging up on the player
-    std::printf("[+] Difficulty: easy -> hard makes the AI stronger\n");
+    // the levels differ only in the bots' starting troops (12.5k / 18.75k / 25k), so results may overlap: no ordering check
+    CHECK(atPlayer[1] < 1.5 * fair[1] + 5);   // no ganging up on the player
+    std::printf("[+] Difficulty: same bots on every level, the player is not singled out\n");
 }
 
 int main(int argc, char** argv)

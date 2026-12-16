@@ -2,7 +2,8 @@
 // Notable moments of a game, collected for the GUI (message feed, effects). Not used by the rules.
 struct Notice
 {
-    enum class Type { AttackLaunched, CapitalCaptured, TribeDestroyed, NationEliminated, AttackRepelled };
+    enum class Type { AttackLaunched, CapitalCaptured, TribeDestroyed, NationEliminated, AttackRepelled,
+                      AllianceMade, AllianceRefused, AllianceEnded, AllianceBroken };     // actor = who did it
     Type type;
     int actor = -1;     // attacker
     int victim = -1;    // target nation / tribe

@@ -34,8 +34,20 @@ private:
     void stepBuilds();
     void destroyShield(int tile);
     std::vector<int> _shieldTiles;  // every tile with a shield (shields change owner with the tile)
+public:
+    struct Alliance { int a, b; long until; };
+    struct Offer { int from, to; long expires, answerAt; };     // answerAt: when a bot decides
+    enum class OfferResult { Sent, Made, AlreadyAllied, Waiting, TooSoon, NotPossible };
+private:
+    std::vector<Alliance> _alliances;
+    std::vector<Offer> _offers;
+    std::vector<long> _askAgain;        // per nation: earliest tick for the player's next request to it
+    std::vector<long> _botAskAgain;     // per nation: earliest tick for its next request to the player
+    void stepDiplomacy();
+    void makeAlliance(int a, int b);
     long _tick = 0;
     int _landTiles = 0;
+    MapScan _scan;                      // shared by the bots
     int _nextAttackId = 1;
     int _humanId = 0;               // -1 = bots-only game (tests)
     int _lakes = 0;
@@ -53,7 +65,12 @@ private:
 
     void placeNations();
     void growBlob(int nation, int spawn, int tiles);
-    int pickSpawn(const std::vector<int>& spawns, double minDist);
+    bool circleFree(int tile, int r2) const;        // whole circle on free land?
+public:
+    // The `tiles` free land tiles nearest to spawn (connected): an uneven circle, cut only by water, borders or other land.
+    std::vector<int> startArea(int nation, int spawn, int tiles) const;
+private:
+    int pickSpawn(const std::vector<int>& spawns, double minDist, int r2);
     void stepTribes();
     void stepEconomy();
     void stepAttacks();
@@ -83,9 +100,22 @@ public:
     int cancelAttacks(int attacker);
     void cancelAttack(int attackId);
 
+    // ---- alliances (player <-> smart nations)
+    bool allied(int a, int b) const;
+    int allies(int nation) const;                           // how many
+    long allianceTicksLeft(int a, int b) const;             // 0 = not allied
+    OfferResult offerAlliance(int from, int to);            // "letter": the other side decides
+    bool answerOffer(int from, int to, bool accept);        // the player's answer to a request
+    void breakAlliance(int by, int other);
+    const std::vector<Alliance>& alliances() const { return _alliances; }
+    const std::vector<Offer>& offers() const { return _offers; }
+
     bool canBuild(int nation, int tile, Building b) const;
     bool build(int nation, int tile, Building b);
     int buildCost(int nation, Building b) const;
+    double growthPerTick(int nation) const; // troops gained per tick (negative above the cap)
+    int goldPerTick(int nation) const;      // base income + factories + cities (not land)
+    int cityLevels(int nation) const;       // cities without the free capital
     // SHIELD_SPEED_DIV if tile is within SHIELD_RADIUS of a shield of `owner`, else 1
     double shieldFactor(int tile, int owner) const;
     struct PendingView { int tile, nation; Building b; double progress; };
@@ -97,6 +127,7 @@ public:
     // ---- read-only access (GUI, AI, tests)
     const Map& map() const { return _map; }
     const RegionGraph& regions() const { return _regions; }
+    const MapScan& scan() const { return _scan; }          // rebuilt every tick before the bots think
     const std::vector<Nation>& nations() const { return _nations; }
     const Nation& nation(int i) const { return _nations[i]; }
     const std::vector<Attack>& attacks() const { return _attacks; }
@@ -129,6 +160,7 @@ public:
     int landTiles() const { return _landTiles; }
     int lakes() const { return _lakes; }
     double landShare(int nation) const;
+    double baseCap(int nation) const;       // troop cap of the player / a smart bot without cities and extra land
     double troopCap(int nation) const;
     double troopsInAttacks(int nation) const;
     // FNV-1a hash of owners, buildings, troops, gold -> used by the determinism test

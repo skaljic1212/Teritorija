@@ -9,6 +9,7 @@
 #include "GameCanvas.h"
 #include "Palette.h"
 #include "Icons.h"
+#include "Format.h"
 
 class BuildBar : public gui::Canvas
 {
@@ -64,11 +65,10 @@ class BuildBar : public gui::Canvas
         text(title, r.left + 46, r.top + 6, r.right - 6, r.top + 26, gui::Font::ID::SystemBold, fg);
         td::String desc;
         if (b == Building::City) desc = tr("cityDesc");
-        else if (b == Building::Factory) desc.format(tr("factoryDesc").c_str(), (int)std::lround(cfg::FACTORY_GOLD * 1000 / cfg::TICK_MS));
+        else if (b == Building::Factory) desc.format(tr("factoryDesc").c_str(), compact(cfg::FACTORY_INCOME * 1000 / cfg::TICK_MS, true).c_str());
         else desc = tr("shieldDesc");
         text(desc, r.left + 46, r.top + 26, r.right - 6, r.top + 44, gui::Font::ID::SystemSmaller, fg);
-        td::String price;
-        price.format("%d", cost);
+        td::String price = compact(cost, true);
         text(price, r.left + 8, r.bottom - 24, r.right - 8, r.bottom - 4, gui::Font::ID::SystemBold,
              affordable ? td::ColorID::Gold : td::ColorID::IndianRed, td::TextAlignment::Center);
     }
@@ -113,8 +113,8 @@ public:
         section(sec, pal::fill(me));
         double cap = g->troopCap(me);
         text(tr("bbTroops"), sec.left + 10, sec.top + 6, sec.right, sec.top + 24, gui::Font::ID::SystemBold, td::ColorID::White);
-        double growth = n.troops < cap ? (cfg::BASE_GROWTH + cfg::TILE_GROWTH * n.tiles + cfg::CITY_GROWTH * n.cities) * perSec : 0;
-        s.format(tr("bbTroopsSub").c_str(), growth, g->troopsInAttacks(me));
+        double growth = g->growthPerTick(me) * perSec;
+        s.format(tr("bbTroopsSub").c_str(), compact(growth).c_str(), compact(g->troopsInAttacks(me)).c_str());
         text(s, sec.left + 70, sec.top + 6, sec.right - 10, sec.top + 24, gui::Font::ID::SystemSmaller, td::ColorID::Silver, td::TextAlignment::Right);
         gui::Rect bar(sec.left + 10, sec.top + 32, sec.right - 10, sec.top + 58);
         gui::Shape::drawRect(bar, td::ColorID::Black);
@@ -126,13 +126,13 @@ public:
             gui::Shape::drawRect(gui::Rect(fill.left, fill.top, fill.right, fill.top + fill.height() / 2), 0.18f, td::ColorID::White);
         }
         gui::Shape::drawRect(bar, td::ColorID::Gray, 1.0f);
-        s.format("%.0f / %.0f", n.troops, cap);
+        s.format("%s / %s", compact(n.troops).c_str(), compact(cap).c_str());
         text(s, bar.left, bar.top, bar.right, bar.bottom, gui::Font::ID::SystemBold, td::ColorID::White, td::TextAlignment::Center);
 
         // --- attack share: how many of your troops one click sends
         gui::Rect asec(290, T, 290 + 4 * 52 + 18, B);
         section(asec, td::ColorID::Crimson);
-        s.format("%s  %.0f", tr("bbAttack").c_str(), n.troops * _canvas->attackShare());
+        s.format("%s  %s", tr("bbAttack").c_str(), compact(n.troops * _canvas->attackShare()).c_str());
         text(s, asec.left + 10, asec.top + 6, asec.right - 6, asec.top + 24, gui::Font::ID::SystemBold, td::ColorID::White);
         for (int i = 0; i < N_SHARES; ++i)
         {
@@ -148,10 +148,9 @@ public:
         gui::Rect gsec(asec.right + 10, T, asec.right + 170, B);
         section(gsec, td::ColorID::Gold);
         text(tr("bbGold"), gsec.left + 10, gsec.top + 6, gsec.right, gsec.top + 24, gui::Font::ID::SystemBold, td::ColorID::White);
-        s.format("%d", n.gold);
+        s = compact(n.gold);
         text(s, gsec.left + 10, gsec.top + 26, gsec.right - 8, gsec.top + 52, gui::Font::ID::SystemLargestBold, td::ColorID::Gold);
-        double income = (double(cfg::GOLD_PER_TILE * n.tiles) / cfg::GOLD_TILE_DIVISOR + cfg::FACTORY_GOLD * n.factories) * perSec;
-        s.format(tr("bbIncome").c_str(), income);
+        s.format(tr("bbIncome").c_str(), compact(g->goldPerTick(me) * perSec, true).c_str());
         text(s, gsec.left + 10, gsec.top + 52, gsec.right - 8, gsec.bottom - 4, gui::Font::ID::SystemSmaller, td::ColorID::Silver);
 
         // --- shop

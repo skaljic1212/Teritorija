@@ -24,6 +24,12 @@ class Map
     int _h = 0;
     std::vector<Tile> _tiles;
 public:
+    // Area that contains all land of a nation. It only grows (lost land does not shrink it), so it is
+    // cheap to keep up to date; searches scan it instead of the whole map.
+    struct Box { int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1; };
+private:
+    std::vector<Box> _boxes;            // per nation id
+public:
     Map(int w = 0, int h = 0);
 
     // Test helper: '.' neutral land, '~' water, '0'..'9' land owned by that nation.
@@ -41,6 +47,8 @@ public:
     Tile& tile(int i) { return _tiles[i]; }
     bool isLand(int i) const { return _tiles[i].terrain == Terrain::Land; }
     int owner(int i) const { return _tiles[i].owner; }
+    void setTileOwner(int i, int nation);       // the only way to change an owner (keeps the boxes valid)
+    Box ownerBox(int nation) const { return nation >= 0 && nation < (int)_boxes.size() ? _boxes[nation] : Box(); }
 
     // 4-neighbourhood; writes up to 4 indices into out, returns count.
     int neighbors(int i, int out[4]) const;

@@ -2,6 +2,7 @@
 // Building icons as polygons around (0,0) with radius 1 (scaled when drawn).
 // Shared by the map (GameCanvas) and the shop cards (BuildBar).
 #include <gui/Shape.h>
+#include <cmath>
 
 namespace icons
 {
@@ -45,5 +46,49 @@ inline void drawFactoryWindows(const gui::Point& c, double r, td::ColorID color)
         double x = c.x + (-0.75 + i * 0.55) * r;
         gui::Shape::drawRect(gui::Rect(x, c.y + 0.25 * r, x + 0.32 * r, c.y + 0.55 * r), color);
     }
+}
+// Sword with the tip up, turned by `angle` (radians, clockwise on the screen)
+inline void createSword(gui::Shape& s, float lw, double angle)
+{
+    const double P[][2] = {{0, -1}, {0.14, -0.78}, {0.14, 0.34}, {0.46, 0.34}, {0.46, 0.52}, {0.1, 0.52}, {0.1, 0.8}, {0.18, 0.88}, {0.18, 1},
+                           {-0.18, 1}, {-0.18, 0.88}, {-0.1, 0.8}, {-0.1, 0.52}, {-0.46, 0.52}, {-0.46, 0.34}, {-0.14, 0.34}, {-0.14, -0.78}};
+    gui::Point p[17];
+    const double c = std::cos(angle), n = std::sin(angle);
+    for (int i = 0; i < 17; ++i) p[i] = gui::Point(P[i][0] * c - P[i][1] * n, P[i][0] * n + P[i][1] * c);
+    s.createPolygon(p, 17, lw);
+}
+// One quarter of the round menu around direction `mid` (radians), radius 1, hole `inner`, `gap` = half the space between two quarters
+inline void createWedge(gui::Shape& s, double mid, double inner, double gap)
+{
+    constexpr int N = 14;
+    constexpr double Q = 3.14159265358979 / 4;
+    gui::Point p[2 * N];
+    const double o = Q - std::asin(gap), i = Q - std::asin(gap / inner);
+    for (int k = 0; k < N; ++k)
+    {
+        const double t = -1.0 + 2.0 * k / (N - 1);
+        p[k] = gui::Point(std::cos(mid + t * o), std::sin(mid + t * o));
+        p[2 * N - 1 - k] = gui::Point(inner * std::cos(mid + t * i), inner * std::sin(mid + t * i));
+    }
+    s.createPolygon(p, 2 * N, 0.015f);
+}
+// letter: a rectangle with the flap lines
+inline void drawLetter(const gui::Point& c, double r, td::ColorID fill, td::ColorID line, float lw)
+{
+    const gui::Rect b(c.x - r, c.y - 0.68 * r, c.x + r, c.y + 0.68 * r);
+    gui::Shape::drawRect(b, fill, line, lw);
+    const gui::Point m(c.x, c.y + 0.12 * r);
+    gui::Shape::drawLine(gui::Point(b.left, b.top), m, line, lw);
+    gui::Shape::drawLine(gui::Point(b.right, b.top), m, line, lw);
+}
+inline void drawCross(const gui::Point& c, double r, td::ColorID line, float lw)
+{
+    gui::Shape::drawLine(gui::Point(c.x - r, c.y - r), gui::Point(c.x + r, c.y + r), line, lw);
+    gui::Shape::drawLine(gui::Point(c.x + r, c.y - r), gui::Point(c.x - r, c.y + r), line, lw);
+}
+inline void drawCheck(const gui::Point& c, double r, td::ColorID line, float lw)
+{
+    gui::Shape::drawLine(gui::Point(c.x - r, c.y), gui::Point(c.x - 0.25 * r, c.y + 0.75 * r), line, lw);
+    gui::Shape::drawLine(gui::Point(c.x - 0.25 * r, c.y + 0.75 * r), gui::Point(c.x + r, c.y - 0.75 * r), line, lw);
 }
 } // namespace icons

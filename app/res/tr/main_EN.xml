@@ -10,11 +10,12 @@
 		<Res id="newGame" tr="New game"/>
 		<Res id="newGameSeed" tr="New game with seed…"/>
 		<Res id="pause" tr="Pause"/>
-		<Res id="pauseTT" tr="Pause / resume (Esc)"/>
+		<Res id="pauseTT" tr="Pause / resume"/>
 		<Res id="paused" tr="PAUSED"/>
 		<Res id="restart" tr="Restart"/>
 		<Res id="restartTT" tr="Restart with a new seed (R)"/>
 		<Res id="cancelAttacks" tr="Cancel attacks (C)"/>
+		<Res id="resume" tr="Resume game"/>
 		<Res id="backToMenu" tr="Main menu"/>
 		<Res id="Quit" tr="Quit"/>
 		<Res id="exit" tr="Exit"/>
@@ -39,7 +40,7 @@
 		<Res id="tilesOwned" tr="Your tiles"/>
 		<Res id="winner" tr="Winner"/>
 		<Res id="enterName" tr="Name for the leaderboard:"/>
-		<Res id="hudFmt" tr="Troops %.0f / %.0f (attacking %.0f) | Gold %d | Land %.1f%% | Attack %d%% | Seed %u | %ld:%02ld | x%d"/>
+		<Res id="hudFmt" tr="Troops %s / %s (attacking %s) | Gold %s | Land %.1f%% | Attack %d%% | Seed %u | %ld:%02ld | x%d"/>
 		<Res id="hudPeace" tr=" | Peace for %ld s"/>
 		<Res id="evRevolt" tr="Revolt: %s loses region R%d (%d tiles)"/>
 		<Res id="evPlague" tr="Plague: %s loses %d troops"/>
@@ -72,66 +73,74 @@
 		<Res id="dbgCost" tr="route cost A* %.1f (%d reg.) vs BFS %.1f (%d reg.)"/>
 		<Res id="dbgMC" tr="Monte Carlo: %d runs, %ld steps | %d tiles in danger"/>
 		<Res id="controlsText1" tr="Left click neutral or enemy land you border: attack along the whole shared border (share = 10/25/50/75% buttons below or the slider). The more troops versus the defender, the faster you capture (full speed with 2x more)|At the start click where you want to begin.|Build: City / Factory / Shield card in the bottom bar (or keys 1 / 2 / 3); a Shield may stand on the border and halves capture speed within 8 tiles, then click your own inner tile; right click / Esc cancels"/>
-		<Res id="controlsText2" tr="Mouse wheel: zoom at the cursor   + / -: zoom   C: cancel attacks   Esc: pause|R: new game   Shift+R: same seed   S: speed x1 / x2 / x4|F1: AI debug   F2: region grid and costs   F3: next bot"/>
-		<Res id="controlsText3" tr="Gray tribes never attack; destroying a nation or tribe takes all its gold; conquering tribes pays gold and is allowed during peace (first 60 s).|Win: 80% of the land."/>
+		<Res id="controlsText2" tr="Mouse wheel: zoom at the cursor   + / -: zoom   C: cancel attacks   Esc: game menu|R: new game   Shift+R: same seed   S: speed x1 / x2 / x4|F1: AI debug   F2: region grid and costs   F3: next bot"/>
+		<Res id="controlsText3" tr="Gray tribes (10k troops) only expand into empty land: they never attack, build or get new troops; destroying a nation or tribe takes all its gold; conquering tribes pays gold and is allowed during peace (first 60 s).|Win: 80% of the land."/>
 		<Res id="dbgOff" tr="F1: turn on AI debug (routes, targets, A* vs BFS)"/>
 		<Res id="bbTroops" tr="Troops"/>
-		<Res id="bbTroopsSub" tr="+%.0f/s  ·  attacking %.0f"/>
+		<Res id="bbTroopsSub" tr="+%s/s  ·  attacking %s"/>
 		<Res id="bbGold" tr="Gold"/>
-		<Res id="bbIncome" tr="+%.0f gold/s"/>
-		<Res id="cityDesc" tr="+troops, +defence"/>
-		<Res id="factoryDesc" tr="+%d gold/s"/>
+		<Res id="bbIncome" tr="+%s gold/s"/>
+		<Res id="cityDesc" tr="+25k troop cap"/>
+		<Res id="factoryDesc" tr="+%s gold/s"/>
 		<Res id="placeHint" tr="Click your own tile (not on the border) to build.  Right click / Esc: cancel"/>
-		<Res id="shopHint" tr="Shop: click a card (or keys 1 / 2 / 3), then a tile on the map. Each building raises the price. Gray tribes pay gold when conquered."/>
+		<Res id="shopHint" tr="Shop: click a card (or keys 1 / 2 / 3), then a tile on the map. Each building raises the price. Every city and every factory gives +1000 gold/s."/>
 		<Res id="dbgTribes" tr="Tribes: %d / %d alive, %.1f%% of land"/>
-		<Res id="feedTitle" tr="Events"/>
-		<Res id="feedAttacked" tr="%s is attacking you!"/>
-		<Res id="feedTribeMine" tr="You conquered tribe %s!  +%d gold"/>
-		<Res id="feedTribeOther" tr="%s conquered tribe %s"/>
-		<Res id="feedCapitalMine" tr="You captured the capital of %s!  +%d gold"/>
-		<Res id="feedCapitalLost" tr="%s captured your capital!"/>
-		<Res id="feedCapitalOther" tr="%s captured the capital of %s"/>
-		<Res id="feedElimMine" tr="You destroyed %s!  +%d gold"/>
-		<Res id="feedElimOther" tr="%s destroyed %s"/>
 		<Res id="shield" tr="Shield"/>
 		<Res id="shieldDesc" tr="2x slower capture"/>
 		<Res id="bbAttack" tr="Attack"/>
 		<Res id="pickSpawn" tr="Choose your start: click free land"/>
 		<Res id="msgBadSpawn" tr="Not here: pick free land away from others"/>
-		<Res id="feedStart" tr="The game begins! The first 60 s are peace."/>
 		<Res id="myAttacks" tr="Your attacks"/>
-		<Res id="expansion" tr="Expansion (neutral)"/>
-		<Res id="attackRow" tr="%s   %.0f troops   +%d tiles"/>
-		<Res id="attackRowMarch" tr="%s   %.0f troops   (marching, +%d)"/>
+		<Res id="expansion" tr="Expansion"/>
+		<Res id="attackRow" tr="%s   %s troops   +%d tiles"/>
+		<Res id="attackRowMarch" tr="%s   %s troops   (moving, +%d)"/>
 		<Res id="noAttacks" tr="No active attacks. Click a border."/>
 		<Res id="incomingAttacks" tr="Attacking you"/>
-		<Res id="incomingRow" tr="%s   %.0f troops   -%d tiles"/>
-		<Res id="feedRepelled" tr="Attack repelled: %s lost %d troops"/>
+		<Res id="incomingRow" tr="%s   %s troops   -%d tiles"/>
 		<Res id="nationsAlive" tr="Nations: %d / %d alive (top 8)"/>
 		<Res id="appTitleBig" tr="TERITORIJA"/>
 		<Res id="menuStats" tr="Map of Bosnia  ·  20 AI nations  ·  60 tribes  ·  you choose where to start"/>
 		<Res id="menuFooter" tr="ETF Sarajevo  ·  Artificial Intelligence  ·  N = new game"/>
 		<Res id="yourName" tr="YOUR NAME"/>
 		<Res id="namePlaceholder" tr="Type your name..."/>
+		<Res id="ringInfo" tr="Information"/>
+		<Res id="ringAttack" tr="Attack (%d%%)"/>
+		<Res id="ringAlly" tr="Offer alliance"/>
+		<Res id="ringBreak" tr="Break alliance"/>
+		<Res id="infoTroops" tr="Troops"/>
+		<Res id="infoCap" tr="Max troops"/>
+		<Res id="infoCities" tr="Cities"/>
+		<Res id="infoFactories" tr="Factories"/>
+		<Res id="dipTitle" tr="Alliances"/>
+		<Res id="dipAsks" tr="%s wants an alliance"/>
+		<Res id="dipWaiting" tr="Waiting for: %s"/>
+		<Res id="dipAlly" tr="Ally: %s   %d:%02d"/>
+		<Res id="dipMade" tr="Alliance made: %s"/>
+		<Res id="dipRefused" tr="%s refused the alliance"/>
+		<Res id="dipEnded" tr="Alliance ended: %s"/>
+		<Res id="dipBroken" tr="Alliance broken: %s"/>
+		<Res id="msgAlly" tr="This is your ally: break the alliance first (right click, letter)"/>
+		<Res id="msgTribeLetter" tr="Tribes do not make alliances"/>
+		<Res id="msgAskLater" tr="You asked them recently, try again in a few seconds"/>
 		<Res id="howToPlay" tr="How to play"/>
 		<Res id="close" tr="Close"/>
 		<Res id="leaderTitle" tr="NATIONS  %d / %d   ·   tribes %d"/>
 		<Res id="man1T" tr="1. Goal"/>
-		<Res id="man1B" tr="Conquer 80% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 60 tribes (municipalities, gray)."/>
+		<Res id="man1B" tr="Conquer 80% of Bosnia's land or be the last nation left.|You play against 20 AI nations (cities)|and 60 tribes (gray). Difficulty only changes the bots' troops."/>
 		<Res id="man2T" tr="2. Start"/>
 		<Res id="man2B" tr="Click the map to choose where you start.|There is no peace period: anyone can attack at once,|so grab the land and tribes around you quickly."/>
 		<Res id="man3T" tr="3. Attack and expand"/>
-		<Res id="man3B" tr="Click enemy or neutral land next to yours.|You send a share of your army: 10/25/50/75%.|An attacking army loses soldiers while fighting."/>
+		<Res id="man3B" tr="Click enemy or neutral land next to yours.|You send a share of your army: 10/25/50/75%.|An attacking army loses soldiers while fighting.|Right click on a nation: info, attack and alliance (letter)."/>
 		<Res id="man4T" tr="4. Capture speed"/>
 		<Res id="man4B" tr="The more troops you have against the defender,|the faster you capture: double troops = double speed.|Neutral land is always taken slowly."/>
 		<Res id="man5T" tr="5. Troops and gold"/>
-		<Res id="man5B" tr="Troops grow by themselves, faster with more land and cities.|Gold comes from land and factories.|Destroy a nation and you take all its gold."/>
+		<Res id="man5B" tr="Troop cap: 25k + 25k per city + 5 per tile.|Troops grow fastest at about 40% of the cap.|Gold: 1000/s + 1000/s for every factory and every city, enemy tile +100."/>
 		<Res id="man6T" tr="6. Buildings"/>
-		<Res id="man6B" tr="1 City: more troops, higher cap.  2 Factory: gold.|3 Shield (400 → max 1000 gold): attackers need double troops.|Building takes 0.5 s. A captured shield is destroyed."/>
+		<Res id="man6B" tr="1 City: +25k troop cap, +1000 gold/s.  2 Factory: gold.|3 Shield (50k → max 250k): attackers need double troops.|Building takes 2.5 s. A captured shield is destroyed."/>
 		<Res id="man7T" tr="7. Defence"/>
 		<Res id="man7B" tr="Attacks on you are red on the map and bottom left.|A counter-attack first cancels their troops 1:1.|X in the attack list cancels it (troops come back)."/>
 		<Res id="man8T" tr="8. Controls"/>
-		<Res id="man8B" tr="Wheel/pinch: zoom · hold left click: pan|Esc pause · S speed · C cancel all · R new game|F1 AI debug · F2 regions · F3 next bot"/>
+		<Res id="man8B" tr="Wheel/pinch: zoom · hold left click: pan|Esc game menu · S speed · C cancel all · R new game|F1 AI debug · F2 regions · F3 next bot"/>
 		<Res id="nameClick" tr="Click here to type your name"/>
 		<Res id="difficulty" tr="DIFFICULTY"/>
 		<Res id="diffEasy" tr="Easy"/>
